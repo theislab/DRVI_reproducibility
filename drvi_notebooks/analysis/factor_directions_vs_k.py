@@ -53,7 +53,7 @@ datasets = OrderedDict([
     ('immune_hvg', ('Immune', 32)),
     ('pancreas_scvelo', ('Developmental pancreas', 32)),
     ('hlca', ('HLCA', 64)),
-    ('pbmc_covid_hvg', ('PBMC COVID', 64)),
+    ('pbmc_covid_hvg', ('PBMC', 64)),
     ('zebrafish_hvg', ('Daniocell', 256)),
     ('norman_hvg', ('CRISPR screen', 256)),
 ])
@@ -105,7 +105,7 @@ summary.round(3)
 
 # +
 colors = dict(zip(datasets, ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b']))
-wrap = {'Developmental pancreas': 'Dev.\npancreas', 'PBMC COVID': 'PBMC\nCOVID', 'CRISPR screen': 'CRISPR\nscreen', 'Daniocell': 'Danio-\ncell'}
+wrap = {'Developmental pancreas': 'Dev.\npancreas', 'CRISPR screen': 'CRISPR\nscreen', 'Daniocell': 'Danio-\ncell'}
 main = pd.read_csv(proj_dir / 'plots' / 'factor_directions' / 'factor_directions_per_factor.csv')
 main['n_int'] = main['interp_pos'].astype(int) + main['interp_neg'].astype(int)
 main = main[main['n_int'] > 0]

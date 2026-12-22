@@ -16,7 +16,7 @@
 
 # # How often do both directions of a DRVI factor carry an interpretable gene program?
 #
-# For the main DRVI model of each dataset (K = 32 Immune and pancreas, 64 HLCA and PBMC COVID, 256 CRISPR screen and Daniocell), each non-vanished
+# For the main DRVI model of each dataset (K = 32 Immune and pancreas, 64 HLCA and PBMC, 256 CRISPR screen and Daniocell), each non-vanished
 # factor is classified with the shared rule of `utils/factor_directions.py`: a direction is interpretable if its extreme latent value is at least 1
 # in absolute value and at least one gene has a gene score above 0.01. The table is used by `factor_directions_vs_k.py` (panel a).
 
@@ -56,11 +56,11 @@ datasets = {
     'immune_hvg': 'Immune',
     'pancreas_scvelo': 'Developmental pancreas',
     'hlca': 'HLCA',
-    'pbmc_covid_hvg': 'PBMC COVID',
+    'pbmc_covid_hvg': 'PBMC',
     'zebrafish_hvg': 'Daniocell',
     'norman_hvg': 'CRISPR screen',
 }
-# K fixed a priori: 32 (Immune, pancreas), 64 (HLCA, PBMC COVID), 256 (CRISPR screen, Daniocell; benchmark default, seed 1).
+# K fixed a priori: 32 (Immune, pancreas), 64 (HLCA, PBMC), 256 (CRISPR screen, Daniocell; benchmark default, seed 1).
 # Pancreas: benchmark model with the two-layer encoder (128, 128), seed 1. The other main models come from run_info.
 run_overrides = {
     'pancreas_scvelo': Path('~/workspace/train_logs/DRVI_runs__DRVI_5.0/pancreas_scvelo/runs/drvi_20261102-153410-383516').expanduser(),

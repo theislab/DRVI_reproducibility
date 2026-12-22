@@ -420,7 +420,7 @@ fig.savefig(output_dir / f'interpretability_all.pdf', bbox_inches='tight', dpi=3
 # ## Interpret each non-cell-type dimension
 
 interesting_dims = [
-    "DR 27+", "DR 29+", "DR 14+", "DR 20+", "DR 19-", "DR 22+", "DR 23-", "DR 27-", 
+    "DR 26+", "DR 29+", "DR 14+", "DR 20+", "DR 19-", "DR 22+", "DR 23-", "DR 27+", 
     "DR 28+", "DR 28-", "DR 30+", "DR 33+", "DR 33-", "DR 36-", "DR 37-", "DR 38+", "DR 40+", "DR 41+", 
     "DR 42+", "DR 43+", "DR 44+", "DR 46+", "DR 48+", "DR 49-", "DR 50+", "DR 60-", "DR 64-" 
 ]

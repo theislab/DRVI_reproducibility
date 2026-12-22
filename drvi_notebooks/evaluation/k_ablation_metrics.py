@@ -39,7 +39,7 @@ DATASETS = OrderedDict([
                              ks=[32, 64, 128, 256, 512])),
     ('hlca', dict(name='Human lung cell atlas', data_key='hlca_sample', encoder_dims='256,256', max_epochs=400, bench_k=64,
                   ks=[32, 64, 128, 256, 512])),
-    ('pbmc_covid_hvg', dict(name='PBMC COVID', data_key='pbmc_covid_hvg', encoder_dims='256,256', max_epochs=400, bench_k=64,
+    ('pbmc_covid_hvg', dict(name='PBMC', data_key='pbmc_covid_hvg', encoder_dims='256,256', max_epochs=400, bench_k=64,
                             ks=[32, 64, 128, 256, 512])),
     ('zebrafish_hvg', dict(name='Daniocell', data_key='zebrafish_hvg', encoder_dims='256,256', max_epochs=400, bench_k=256,
                            ks=[32, 64, 128, 256, 512, 1024, 2048])),

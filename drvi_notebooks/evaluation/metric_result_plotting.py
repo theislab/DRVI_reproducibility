@@ -82,7 +82,7 @@ SETTINGS = [
             'config.params.n_latent': [32, 64, 256],
         },
         'PARAMS_TO_EXCLUDE': {},
-        # K fixed a priori per dataset (Immune, pancreas 32; HLCA, PBMC COVID 64; Daniocell, CRISPR screen 256)
+        # K fixed a priori per dataset (Immune, pancreas 32; HLCA, PBMC 64; Daniocell, CRISPR screen 256)
         'DATASET_K': {'pancreas_scvelo': 32, 'immune_hvg': 32, 'hlca_sample': 64, 'pbmc_covid_hvg': 64, 'zebrafish_hvg': 256, 'norman_hvg': 256},
         # Encoder architecture of DRVI / CVAE / scVI runs
         'ENCODER_DIMS': {'zebrafish_hvg': '256,256', 'norman_hvg': '512,512,512'},
@@ -106,7 +106,7 @@ SETTINGS = [
             'config.params.n_latent': [32, 64, 256],
         },
         'PARAMS_TO_EXCLUDE': {},
-        # K fixed a priori per dataset (Immune, pancreas 32; HLCA, PBMC COVID 64; Daniocell, CRISPR screen 256)
+        # K fixed a priori per dataset (Immune, pancreas 32; HLCA, PBMC 64; Daniocell, CRISPR screen 256)
         'DATASET_K': {'pancreas_scvelo': 32, 'immune_hvg': 32, 'hlca_sample': 64, 'pbmc_covid_hvg': 64, 'zebrafish_hvg': 256, 'norman_hvg': 256},
         # Encoder architecture of DRVI / CVAE / scVI runs
         'ENCODER_DIMS': {'zebrafish_hvg': '256,256', 'norman_hvg': '512,512,512'},
