@@ -34,7 +34,9 @@ These scripts are not needed for the main results. All of them are in `drvi_note
   - `simulate_max_smi_wrt_noise_and_n_bins.py` estimates the highest attainable SMI for noisy and binned targets.
   - `positive_latent_comparison.py` compares DRVI with a non-negative latent space. The latent activation is added to the `drvi` package by the patch `general/drvi_latent_activation.diff`, which applies to `drvi` versions 0.2.7 and 0.2.8 with `git apply`.
   - `analysis_foi_soi_immune_dataset.py` numerically validates sufficient independence on the immune dataset, `plot_kl_effect_on_dr_and_recon.py` and `plot_metrics_over_time.py` analyze the effect of the KL loss and the metrics over training, and `evaluation/runtime.py` evaluates runtime and memory.
-- Consistency across datasets: `saturation_consistency.py` and `compare_interpretability_consistency.py` compare the factors learned on different datasets.
+- Consistency and transferability across datasets (the four CellHint Blood datasets):
+  - `saturation_consistency.py` trains DRVI on each dataset, counts the non-vanished factors, compares factors across datasets by the rank-biased overlap (RBO) of their gene rankings, and transfers the models to the other datasets.
+  - `compare_interpretability_consistency.py` performs the RBO consistency analysis and the transfer to other datasets for DRVI and the baselines.
 - Additional biological analyses:
   - `hlca_rare_cell_types_vs_leiden.py` compares rare cell types of the HLCA with Leiden clustering.
   - `hlca_dr20_endothelial.py` and `dr20_xenium_sclc.py` analyze the endothelial activation factor DR 20+ across the full HLCA and a Xenium section. The additional bone marrow data of the immune dataset are prepared by `data/immune/oetjen_full_genes.py`.
@@ -45,10 +47,10 @@ These scripts are not needed for the main results. All of them are in `drvi_note
 # Requirements
 Install dependencies specified in `pyproject.toml` by running `pip install -e .` on the cloned repository.
 
-The analyses are stored as Python `.py` scripts paired with Jupyter notebooks (`.ipynb`) through `jupytext`. If you would like to edit or run the scripts interactively as notebooks within Jupyter, you can use `jupytext`:
+The analyses are stored as Python `.py` scripts paired with Jupyter notebooks (`.ipynb`) through `jupytext`. To edit or run a script interactively as a notebook, install `jupytext`; it keeps a script and its notebook in sync (the newer file updates the older one):
 ```commandline
-jupyter nbextension install jupytext --user --py
-jupyter nbextension enable jupytext --user --py
+pip install jupytext
+jupytext --sync drvi_notebooks/analysis/immune_dataset_analysis.py
 ```
 
 Otherwise, you can execute the `.py` files directly as standard Python scripts.
@@ -60,10 +62,9 @@ cd DRVI_reproducibility
 pip install -e .
 ```
 
-Install Rapids and rapids-singlecell package for faster scanpy GPU accelerated functions.
-Read more about Rapids installation (here)[https://docs.rapids.ai/install].
+`general/drvi_runvis.py`, `baseline/baseline_runvis.py`, and `data/developmental/zebrafish_2023.py` import `rapids_singlecell` for GPU-accelerated scanpy functions. It is not installed by `pip install -e .`, so these three scripts need a GPU environment with RAPIDS and rapids-singlecell. Follow the official [RAPIDS installation instructions](https://docs.rapids.ai/install) for your CUDA version. The commands below are the ones used originally (RAPIDS 23.12, CUDA 12); newer releases may need different commands.
 ```commandline
-pip install rapids-singlecell  # Already in requirements
+pip install rapids-singlecell  # not part of pyproject.toml
 
 pip install \
     --extra-index-url=https://pypi.nvidia.com \
@@ -72,6 +73,12 @@ pip install \
     "cuxfilter-cu12==23.12.*" "cucim-cu12==23.12.*" "pylibraft-cu12==23.12.*" \
     "raft-dask-cu12==23.12.*"
 ```
+
+# Paths and configuration
+The scripts were developed on a compute cluster, and several locations are specific to that setup. Adapt them before running the code:
+- Prepared datasets are read from `~/data/...`. The file of each dataset is set by `adata_path` in `drvi_notebooks/utils/data.py`.
+- Runs are logged to and read from Weights & Biases. The W&B entity `moinfar_proj` is used in the scripts that call the W&B API, so replace it with your own entity and create your own runs with the `runs.sh` scripts.
+- The input paths in `general/runs.sh` and `baseline/baseline_runs.sh` are absolute paths on the original machine. Replace them with the location of your prepared data.
 
 # Datasets
 The information to obtain the datasets used in the project is as follows. For all datasets, preprocessing code is provided in `drvi_notebooks/data`. 
