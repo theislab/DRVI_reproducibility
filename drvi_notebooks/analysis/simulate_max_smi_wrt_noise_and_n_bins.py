@@ -13,7 +13,7 @@
 #     name: python_apptainer
 # ---
 
-# # Highest attainable SMI for noisy and binned targets (Supplementary Note 11, Supplementary Fig. 35)
+# # Highest attainable SMI for noisy and binned targets (Supplementary Note 11, Supplementary Fig. 16)
 #
 # SMI(z, t) = I(z; t) / H(t), with the latent dimension z and the target t discretized into equal-width bins (as `calc_normalized_mi` of
 # Fig. 5: 10 bins for z, 10 bins for a continuous program score).

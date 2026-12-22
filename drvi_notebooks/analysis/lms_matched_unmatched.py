@@ -16,7 +16,7 @@
 # # Metrics with SMI-τ on the main benchmark
 # SMI values below a cutoff τ are set to zero before LMS, MSAS, and MSGS, so proxies without any factor of SMI ≥ τ remain unmatched.
 # Input: per-run metrics of `evaluation/metric_result_plotting.py` (setting `hvg`, K = 32 / 64 / 256 per dataset).
-# Output: Supplementary Fig. 20 and summary numbers.
+# Output: Supplementary Fig. 23 and summary numbers.
 
 import os
 import numpy as np
@@ -82,7 +82,7 @@ def save(fig, name):
     plt.show()
 
 
-# Supplementary Fig. 20: LMS-SMI-τ (a), MSAS-SMI-τ (b), and MSGS-SMI-τ (c), one column per dataset
+# Supplementary Fig. 23: LMS-SMI-τ (a), MSAS-SMI-τ (b), and MSGS-SMI-τ (c), one column per dataset
 metrics = ["LMS-SMI", "MSAS-SMI", "MSGS-SMI"]
 fig, axes = plt.subplots(3, 6, figsize=(10.5, 6.6))
 for i, (metric, letter) in enumerate(zip(metrics, "abc")):
@@ -97,7 +97,7 @@ for i, (metric, letter) in enumerate(zip(metrics, "abc")):
 add_legend(fig, axes[0, 0], ncol=12, bottom=0.04)
 save(fig, "smi_tau_metrics_vs_cutoff_final_K")
 
-# Panels a and b of Supplementary Fig. 20 as 2 x 3 grids
+# Panels a and b of Supplementary Fig. 23 as 2 x 3 grids
 for metric, name in [("LMS-SMI", "lms"), ("MSAS-SMI", "msas")]:
     fig, axes = plt.subplots(2, 3, figsize=(7.2, 5.2))
     draw_metric_vs_cutoff(axes.ravel(), metric)

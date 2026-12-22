@@ -73,14 +73,14 @@ python drvi_runvis.py --seed $RANDOM --wb_prefix hvg_sens --data_keys immune_hvg
 python drvi_runvis.py --seed $RANDOM --wb_prefix hvg_sens --data_keys pancreas_scvelo_n500 pancreas_scvelo_n1000 pancreas_scvelo_n2000 pancreas_scvelo_n4000 pancreas_scvelo_n8000 --model drvi --n_split_latent MAX --split_aggregation logsumexp -e 1000 --encoder_dims 128,128 --n_latent 32 &
 python drvi_runvis.py --seed $RANDOM --wb_prefix hvg_sens --data_keys hlca_sample_n500 hlca_sample_n1000 hlca_sample_n2000 hlca_sample_n4000 hlca_sample_n8000 --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 64 &
 
-## Latent-size (K) ablation, three seeds per K (Supplementary Fig. 4; runs are pooled with matching benchmark runs in evaluation/k_ablation_metrics.py)
+## Latent-size (K) ablation, three seeds per K (Supplementary Fig. 6; runs are pooled with matching benchmark runs in evaluation/k_ablation_metrics.py)
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys immune_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 128,128 --n_latent 2 4 6 8 10 12 14 16 32 64 128 256 512 &
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys pancreas_scvelo --model drvi --n_split_latent MAX --split_aggregation logsumexp -e 1000 --encoder_dims 128,128 --n_latent 32 64 128 256 512 &
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys hlca_sample --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 &
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys pbmc_covid_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 &
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys zebrafish_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 1024 2048 &
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys norman_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 512,512,512 --n_latent 32 64 128 256 512 &
-# Supplementary Fig. 5a-c: all genes of the immune dataset with the architecture of Daniocell
+# Supplementary Fig. 7a-c: all genes of the immune dataset with the architecture of Daniocell
 python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys immune_all --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 1024 2048 &
 # run list and metrics on the non-vanished factors (one call per dataset): python ../evaluation/k_ablation_metrics.py --dataset <dataset>
 

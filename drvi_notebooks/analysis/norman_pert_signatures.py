@@ -755,7 +755,7 @@ for treatment, sig_t_test_results in (
 # -
 
 
-# # Supplementary Fig. 11 panels
+# # Supplementary Fig. 15 panels
 #
 # The factors are chosen by their genes and effects instead of by number: the factor direction with the highest mean gene score of the
 # hemoglobin genes, the direction with the highest score of SLC25A37, and the response factor of each single perturbation (largest
@@ -792,7 +792,7 @@ panel_stats_df.to_csv(output_dir / 'supp_fig11_panel_stats.csv', index=False)
 panel_stats_df
 # -
 
-# Supplementary Fig. 11 in the layout and sizes of the submitted figure (431 x 298 pt; Helvetica 6.2 / 7 pt, panel letters 10 pt bold)
+# Supplementary Fig. 15 in the layout and sizes of the submitted figure (431 x 298 pt; Helvetica 6.2 / 7 pt, panel letters 10 pt bold)
 from matplotlib import font_manager
 for font_file in Path('~/containers/fonts').expanduser().glob('NimbusSans-*.otf'):   # Nimbus Sans = URW Helvetica clone
     font_manager.fontManager.addfont(str(font_file))

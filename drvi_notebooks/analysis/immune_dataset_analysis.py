@@ -1167,7 +1167,7 @@ pd.DataFrame({dim: gs_scores[dim].loc[gs_top[dim][:10], ['max-LFC', 'min-LFC']].
 #
 # Cells are active when the signed factor value is beyond half of its extreme value. The DE log fold change is the natural-log ratio of the mean
 # library-size normalised expression (counts per 10,000) of active and all other cells (pseudo-count 0.01).
-# Saved as `suppfig32ag_gene_scores_dr16_dr25.pdf` (Supplementary Fig. 32a-g).
+# Saved as `gene_scores_dr16_dr25.pdf` (Supplementary Fig. 2a-g).
 
 # +
 gs_counts = adata.layers['counts']
@@ -1242,7 +1242,7 @@ for j, (dim, letter) in enumerate(zip(gs_dims, 'fg')):
     ax.legend(handles=[plt.Rectangle((0, 0), 1, 1, color='#1f77b4'), plt.Rectangle((0, 0), 1, 1, color='#ff7f0e')],
               labels=[name_in, name_out], frameon=False, fontsize=8, loc='upper right')
     ax.text(-0.05, 1.12, letter, transform=ax.transAxes, fontsize=13, fontweight='bold')
-fig.savefig(output_dir / 'suppfig32ag_gene_scores_dr16_dr25.pdf', bbox_inches='tight')
+fig.savefig(output_dir / 'gene_scores_dr16_dr25.pdf', bbox_inches='tight')
 plt.show()
 # -
 
@@ -1333,7 +1333,7 @@ ind_summary
 # ## IND gene scores of all factors
 #
 # The ten genes with the highest data-dependent (IND) score, shown for the same factor directions as `interpretability_all.pdf`
-# (directions with a maximum gene score of at least 0.1). Saved as `suppfig33a_ind_interpretability_all.pdf`.
+# (directions with a maximum gene score of at least 0.1). Saved as `ind_interpretability_all.pdf` (Supplementary Fig. 39).
 
 ood_df = model_drvi.get_interpretability_scores(gs_embed, adata)
 ood_dims = ood_df.columns[(ood_df.max(axis=0) >= 0.1).to_numpy()].to_list()
@@ -1341,5 +1341,5 @@ ind_df = model_drvi.get_interpretability_scores(gs_embed, adata, key='IND_linear
 fig = drvi.utils.pl.plot_interpretability_scores(ind_df, score_threshold=0.1, ncols=6, show=False, color='#1f4e79', dim_subset=ood_dims)
 for ax in fig.axes:
     ax.set_xlabel('IND score')
-fig.savefig(output_dir / 'suppfig33a_ind_interpretability_all.pdf', bbox_inches='tight', dpi=300)
+fig.savefig(output_dir / 'ind_interpretability_all.pdf', bbox_inches='tight', dpi=300)
 plt.show()

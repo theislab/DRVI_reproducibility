@@ -637,7 +637,7 @@ fig = drvi.utils.pl.plot_relevant_genes_on_umap(adata, embed, traverse_adata, "c
 
 # # Emergence of rare cell-types when clustering
 
-# Supplementary Fig. 2 (rare cell types, DRVI factor directions versus Leiden clustering) is drawn by `hlca_rare_cell_types_vs_leiden.py` from the Leiden clusterings computed here.
+# Supplementary Fig. 3 (rare cell types, DRVI factor directions versus Leiden clustering) is drawn by `hlca_rare_cell_types_vs_leiden.py` from the Leiden clusterings computed here.
 
 embed_drvi = embeds['DRVI']
 model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')

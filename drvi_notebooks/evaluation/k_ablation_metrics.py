@@ -45,7 +45,7 @@ DATASETS = OrderedDict([
                            ks=[32, 64, 128, 256, 512, 1024, 2048])),
     ('norman_hvg', dict(name='CRISPR screen', data_key='norman_hvg', encoder_dims='512,512,512', max_epochs=400, bench_k=256,
                         ks=[32, 64, 128, 256, 512])),
-    # Supplementary Fig. 5a-c: all genes of the immune dataset, architecture of Daniocell
+    # Supplementary Fig. 7a-c: all genes of the immune dataset, architecture of Daniocell
     ('immune_all', dict(name='Immune (all genes)', data_key='immune_all', encoder_dims='256,256', max_epochs=400, bench_k=None,
                         ks=[32, 64, 128, 256, 512, 1024, 2048])),
 ])

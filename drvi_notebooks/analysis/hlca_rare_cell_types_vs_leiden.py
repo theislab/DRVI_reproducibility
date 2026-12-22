@@ -13,7 +13,7 @@
 #     name: python_apptainer
 # ---
 
-# # Rare HLCA cell types: DRVI factor directions versus Leiden clustering (Supplementary Fig. 2)
+# # Rare HLCA cell types: DRVI factor directions versus Leiden clustering (Supplementary Fig. 3)
 #
 # Methods, "Rare cell types in the HLCA". Annotations (finest HLCA level) are used only to select and evaluate the most relevant unit:
 # - Leiden: at each resolution, the cluster with the highest Jaccard index with the annotated cell type.
@@ -58,8 +58,8 @@ drvi_dir, scvi_dir = Path(run_dirs['DRVI']), Path(run_dirs['scVI'])
 CELL_TYPE_KEY = 'ann_finest_level'
 FOUR = ['Migratory DCs', 'AT0', 'pre-TB secretory', 'Hillock-like']   # rare cell types highlighted by the HLCA study
 PAPER_RES = [0.01, 0.2, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-HIGH_RES = 8.0          # scVI Leiden resolution with 161 clusters (Supp. Fig. 2c,d)
-BUDGET_RES = 2.5        # scVI Leiden resolution with 64 clusters, the number of interpretable DRVI directions (Supp. Fig. 2b)
+HIGH_RES = 8.0          # scVI Leiden resolution with 161 clusters (Supp. Fig. 3c,d)
+BUDGET_RES = 2.5        # scVI Leiden resolution with 64 clusters, the number of interpretable DRVI directions (Supp. Fig. 3b)
 MERGE = {'Club (nasal)': 'Club', 'Club (non-nasal)': 'Club',
          'Goblet (nasal)': 'Goblet', 'Goblet (bronchial)': 'Goblet', 'Goblet (subsegmental)': 'Goblet',
          'Multiciliated (nasal)': 'Multiciliated', 'Multiciliated (non-nasal)': 'Multiciliated',
@@ -170,7 +170,7 @@ print('d, tuned vs', K_HIGH, 'clusters:', better(res.tuned, res.leiden_high))
 res.loc[FOUR, ['direction', 'half_max', 'tuned_threshold', 'tuned']].round(3)
 # -
 
-# # Figure (Supplementary Fig. 2)
+# # Figure (Supplementary Fig. 3)
 
 # +
 plt.rcParams.update({'font.size': 8, 'axes.titlesize': 8.5, 'axes.labelsize': 8, 'xtick.labelsize': 7, 'ytick.labelsize': 7,

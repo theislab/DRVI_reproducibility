@@ -13,7 +13,7 @@
 #     name: python_apptainer
 # ---
 
-# # Latent-size (K) ablation: saturation of the number of employed latent factors (Supplementary Fig. 4)
+# # Latent-size (K) ablation: saturation of the number of employed latent factors (Supplementary Fig. 6)
 #
 # DRVI trained with different numbers of latent dimensions K, three seeds per (dataset, K).
 # A factor is vanished if its maximum absolute value over all cells is below 1. All metrics (LMS-SMI, scIB) are computed on
@@ -189,14 +189,14 @@ handles = [mlines.Line2D([], [], color=DATASET_COLORS[ds], marker='o', markersiz
            for ds in LEGEND_ORDER]
 handles.append(mlines.Line2D([], [], color='.3', marker='o', markersize=7, markerfacecolor='none', linestyle='', label='K of the benchmark'))
 fig.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, 0.045), ncol=7, frameon=False, fontsize=6.5)
-fig.savefig(output_dir / 'supp_vanish_all_lineplots_rev1.pdf', bbox_inches='tight')
+fig.savefig(output_dir / 'supp_vanish_all_lineplots.pdf', bbox_inches='tight')
 plt.show()
 # -
 
-# # Supplementary Fig. 5: Immune with all genes (a-c) and Daniocell (d,e) up to K = 2048
+# # Supplementary Fig. 7: Immune with all genes (a-c) and Daniocell (d,e) up to K = 2048
 #
-# Same style as Supplementary Fig. 4. Immune with all genes is trained with the architecture of Daniocell (256, 256). Saved as
-# `supp_vanish_continue_big_rev1.pdf`.
+# Same style as Supplementary Fig. 6. Immune with all genes is trained with the architecture of Daniocell (256, 256). Saved as
+# `supp_vanish_continue_big.pdf`.
 
 runs_all = pd.read_csv(results_dir / 'immune_all' / 'runs.csv')
 metric_files = [results_dir / 'immune_all' / f'{r.run_name}.csv' for r in runs_all.itertuples()]
@@ -228,7 +228,7 @@ handles = [mlines.Line2D([], [], color=DATASET_COLORS['immune_all'], marker='o',
            mlines.Line2D([], [], color=DATASET_COLORS['zebrafish_hvg'], marker='o', markersize=4, linestyle='--', label='Daniocell'),
            mlines.Line2D([], [], color='.3', marker='o', markersize=7, markerfacecolor='none', linestyle='', label='K of the benchmark')]
 fig.legend(handles=handles, loc='center', bbox_to_anchor=(0.83, 0.27), frameon=False, fontsize=6.5)
-fig.savefig(output_dir / 'supp_vanish_continue_big_rev1.pdf', bbox_inches='tight')
+fig.savefig(output_dir / 'supp_vanish_continue_big.pdf', bbox_inches='tight')
 plt.show()
 
 # # Supplementary table

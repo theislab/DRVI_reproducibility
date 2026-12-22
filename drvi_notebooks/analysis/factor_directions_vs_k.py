@@ -20,7 +20,7 @@
 # a direction is *used* if its extreme latent value is >= 1 in absolute value and *interpretable* if at least one gene has a gene score above 0.01).
 # Per run, we report the fraction of factors with both directions interpretable (two gene programs on one axis), among the factors with at least one interpretable direction.
 #
-# Run on a GPU node: classifying all runs takes a few hours. Each run is cached as one csv in `plots/dim_effect_rev1/fdk_cache_t0.01/`,
+# Run on a GPU node: classifying all runs takes a few hours. Each run is cached as one csv in `plots/factor_directions_vs_k/fdk_cache_t0.01/`,
 # so a rerun only classifies new runs.
 
 # # Imports
@@ -45,7 +45,7 @@ mplscience.set_style()
 # # Config
 
 proj_dir = Path(os.getcwd()).parent.parent
-dim_dir = proj_dir / 'plots' / 'dim_effect_rev1'
+dim_dir = proj_dir / 'plots' / 'factor_directions_vs_k'
 output_dir = dim_dir
 cache_dir = dim_dir / 'fdk_cache_t0.01'   # gene-score threshold 0.01 (the earlier 0.1 version: fdk_cache)
 
