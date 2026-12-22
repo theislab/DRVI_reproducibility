@@ -1,4 +1,4 @@
-# Patch of the drvi package (made on commit b8016cf; applies cleanly to versions 0.2.7 and 0.2.8) adding the model option `latent_activation` (identity, relu, softplus):
+# Patch of the drvi package (commit b8016cf, version 0.2.7) adding the model option `latent_activation` (identity, relu, softplus):
 # an activation on the latent sample before the decoder; the embedding returned by get_latent_representation is act(qz_m).
 # Used for the non-negative latent DRVI (general/runs.sh). Apply in the drvi repository with `git apply` (or `patch -p1`).
 
