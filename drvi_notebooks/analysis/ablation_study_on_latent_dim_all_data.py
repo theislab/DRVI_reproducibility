@@ -68,7 +68,8 @@ metrics_df = pd.concat([pd.read_csv(f) for f in metric_files if f.exists()], ign
 runs_df = runs_df.merge(metrics_df.drop(columns=['output_dir', 'n_latent']), on=['dataset', 'run_name'], how='left')
 pooled = runs_df[runs_df['pooled']]
 VANISH_THRESHOLD = 1.0
-DATASETS = {ds: dict(name=g['Dataset'].iloc[0], bench_k=int(g['bench_k'].iloc[0]), ks=sorted(g['n_latent'].unique()))
+# result files written before the dataset was renamed call it PBMC COVID
+DATASETS = {ds: dict(name=g['Dataset'].iloc[0].replace('PBMC COVID', 'PBMC'), bench_k=int(g['bench_k'].iloc[0]), ks=sorted(g['n_latent'].unique()))
             for ds, g in pooled.groupby('dataset')}
 SCIB_DATASETS = pooled.loc[pooled['scib_total'].notna(), 'dataset'].unique().tolist()
 runs_df.to_csv(output_dir / 'k_ablation_runs_nonvanished.csv', index=False)
@@ -251,7 +252,7 @@ table = pooled.groupby(['dataset', 'n_latent'])[table_metrics].agg(['mean', 'std
 table.columns = [f'{m} ({s})' for m, s in table.columns]
 table = table.reset_index()
 # the table uses the dataset names of the supplementary dataset tables
-TABLE_NAMES = {'Developmental pancreas': 'Developmental Pancreas', 'Human lung cell atlas': 'HLCA-core', 'PBMC COVID': 'PBMC'}
+TABLE_NAMES = {'Developmental pancreas': 'Developmental Pancreas', 'Human lung cell atlas': 'HLCA-core'}
 table['Dataset'] = table['dataset'].map({k: v['name'] for k, v in DATASETS.items()}).replace(TABLE_NAMES)
 table['Proxies'] = table['dataset'].map(n_proxies)
 table['Factors used'] = table['n_non_vanished (mean)'] / table['n_latent']
