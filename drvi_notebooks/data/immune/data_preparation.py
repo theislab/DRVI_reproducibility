@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 import scanpy as sc
-from drvi.utils.hvg import hvg_batch
+from drvi.utils.misc import hvg_batch
 
 
 class ImmuneDataCleaner:

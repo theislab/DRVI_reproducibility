@@ -1,0 +1,204 @@
+# Patch of the drvi package (commit b8016cf, version 0.2.7) adding the model option `latent_activation` (identity, relu, softplus):
+# an activation on the latent sample before the decoder; the embedding returned by get_latent_representation is act(qz_m).
+# Used for the non-negative latent DRVI (general/runs.sh). Apply in the drvi repository with `git apply` (or `patch -p1`).
+
+--- a/src/drvi/scvi_tools_based/model/base/_generative_mixin.py
++++ b/src/drvi/scvi_tools_based/model/base/_generative_mixin.py
+@@ -452,6 +452,8 @@
+         ):
+             qz_m = inference_outputs[MODULE_KEYS.QZM_KEY]
+             qz_v = inference_outputs[MODULE_KEYS.QZV_KEY]
++            if hasattr(self.module, "apply_latent_activation"):
++                qz_m = self.module.apply_latent_activation(qz_m)  # embedding space (act(qz_m))
+             if zero_threshold > 0.0:
+                 qz_m.masked_fill_(qz_m < zero_threshold, 0.0)
+             qz_v.masked_fill_(qz_m == 0.0, 0.0)
+--- a/src/drvi/scvi_tools_based/model/base/_interpretability_mixin.py
++++ b/src/drvi/scvi_tools_based/model/base/_interpretability_mixin.py
+@@ -82,6 +82,8 @@
+             **kwargs,
+         ):
+             latent = inference_outputs[MODULE_KEYS.QZM_KEY]  # n_samples x n_splits (n_splits == n_latent_dims)
++            if hasattr(self.module, "apply_latent_activation"):
++                latent = self.module.apply_latent_activation(latent)  # what the decoder sees (act(qz_m))
+ 
+             if self.module.split_aggregation == "logsumexp":
+                 # The formula for the effect in this case uses softmax. Note: softmax(x) == softmax(x + c) for any constant c
+--- a/src/drvi/scvi_tools_based/model/_drvi.py
++++ b/src/drvi/scvi_tools_based/model/_drvi.py
+@@ -6,6 +6,7 @@
+ 
+ import numpy as np
+ import scvi
++import torch
+ from scvi import REGISTRY_KEYS, settings
+ from scvi.data import AnnDataManager
+ from scvi.data.fields import CategoricalObsField, LayerField, NumericalJointObsField
+@@ -18,6 +19,7 @@
+ from drvi.scvi_tools_based.module import DRVIModule, DRVITrainingPlan
+ 
+ if TYPE_CHECKING:
++    from collections.abc import Sequence
+     from typing import Any
+ 
+     from anndata import AnnData
+@@ -121,6 +123,37 @@
+ 
+         logger.info("The model has been initialized")
+ 
++    @torch.inference_mode()
++    def get_latent_representation(
++        self,
++        adata: AnnData | None = None,
++        indices: Sequence[int] | None = None,
++        give_mean: bool = True,
++        mc_samples: int = 5000,
++        batch_size: int | None = None,
++        return_dist: bool = False,
++        **kwargs,
++    ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
++        """Latent representation; with a non-identity ``latent_activation`` the embedding is act(qz_m).
++
++        ``return_dist=True`` still returns the raw Gaussian posterior (mean, variance); ``give_mean=False``
++        returns samples that already went through the activation inside the module.
++        """
++        out = super().get_latent_representation(
++            adata=adata,
++            indices=indices,
++            give_mean=give_mean,
++            mc_samples=mc_samples,
++            batch_size=batch_size,
++            return_dist=return_dist,
++            **kwargs,
++        )
++        if return_dist or not give_mean:
++            return out
++        if getattr(self.module, "latent_activation", "identity") == "identity":
++            return out
++        return self.module.apply_latent_activation(torch.as_tensor(out)).numpy()
++
+     def _get_n_cats_per_cov(self) -> list[int]:
+         """Get the number of categories per categorical covariate."""
+         if scvi.__version__ < "1.3.1" and REGISTRY_KEYS.CAT_COVS_KEY in self.adata_manager.data_registry:
+--- a/src/drvi/scvi_tools_based/module/_drvi.py
++++ b/src/drvi/scvi_tools_based/module/_drvi.py
+@@ -114,6 +114,10 @@
+         The activation function at the end of mean encoder.
+         Options include "identity", "relu", "leaky_relu", "leaky_relu_{slope}",
+         "elu", "elu_{min_value}" or a custom callable.
++    latent_activation
++        Activation applied to the latent sample z before the decoder ("identity", "relu", "softplus").
++        With "relu"/"softplus" the decoder only sees a non-negative latent space and the embedding
++        returned by the model is act(qz_m); q(z) and the KL term stay Gaussian.
+     encoder_layer_factory
+         A layer Factory instance for building encoder layers.
+     decoder_layer_factory
+@@ -163,6 +167,7 @@
+         prior: Literal["normal"] = "normal",
+         var_activation: Callable | Literal["exp", "pow2", "2sig"] = "exp",
+         mean_activation: Callable | str = "identity",
++        latent_activation: Literal["identity", "relu", "softplus"] = "identity",
+         encoder_layer_factory: LayerFactory | None = None,
+         decoder_layer_factory: LayerFactory | None = None,
+         last_layer_gradient_scale: float = 1.0,
+@@ -171,6 +176,7 @@
+     ) -> None:
+         super().__init__()
+         self.n_latent = n_latent
++        self.latent_activation = latent_activation
+         self.n_labels = n_labels
+         self.encoder_dims = encoder_dims
+         self.decoder_dims = decoder_dims
+@@ -224,6 +230,7 @@
+             use_layer_norm=use_layer_norm_encoder,
+             var_activation=var_activation,
+             mean_activation=mean_activation,
++            latent_activation=latent_activation,
+             layer_factory=encoder_layer_factory,
+             covariate_modeling_strategy=covariate_modeling_strategy,
+             categorical_covariate_dims=categorical_covariate_dims if self.encode_covariates else [],
+@@ -257,6 +264,10 @@
+         self.prior = self._construct_prior(prior)
+         self.inspect_mode = False
+ 
++    def apply_latent_activation(self, z: torch.Tensor) -> torch.Tensor:
++        """Map raw Gaussian latent values (e.g. qz_m) to the space the decoder sees, i.e. act(z)."""
++        return self.z_encoder.z_transformation(z)
++
+     @property
+     def fully_deterministic(self) -> bool:
+         return self.z_encoder.fully_deterministic
+@@ -456,9 +467,9 @@
+                     continue
+                 assert outputs[key].shape[0] == z.shape[0]
+                 outputs[key] = outputs[key].unsqueeze(0).repeat(n_samples, *([1] * outputs[key].ndim))
+-            outputs[MODULE_KEYS.Z_KEY] = Normal(
+-                outputs[MODULE_KEYS.QZM_KEY], outputs[MODULE_KEYS.QZV_KEY].sqrt()
+-            ).rsample()
++            outputs[MODULE_KEYS.Z_KEY] = self.apply_latent_activation(
++                Normal(outputs[MODULE_KEYS.QZM_KEY], outputs[MODULE_KEYS.QZV_KEY].sqrt()).rsample()
++            )
+ 
+         return outputs
+ 
+@@ -678,7 +689,7 @@
+         inference_outputs: dict[str, Any],
+     ) -> None:
+         """Compute MI."""
+-        z = inference_outputs[MODULE_KEYS.QZM_KEY]
++        z = self.apply_latent_activation(inference_outputs[MODULE_KEYS.QZM_KEY])
+         self.latent_stats.update(z)
+ 
+         if self.n_labels > 1:
+--- a/src/drvi/scvi_tools_based/nn/_base_components.py
++++ b/src/drvi/scvi_tools_based/nn/_base_components.py
+@@ -431,6 +431,10 @@
+         Callable used to ensure positivity of the variance.
+     mean_activation
+         Callable used to apply activation to the mean.
++    latent_activation
++        Activation applied to the latent sample before it is passed to the decoder (and to the
++        posterior mean when it is exposed as the embedding). One of "identity" (default), "relu",
++        "softplus". The variational distribution q(z) (mean, variance, KL) stays Gaussian.
+     layer_factory
+         A layer Factory instance to build projection layers based on.
+     covariate_modeling_strategy
+@@ -460,6 +464,7 @@
+         var_eps: float = 1e-4,
+         var_activation: Callable | Literal["exp", "pow2", "2sig"] = "exp",
+         mean_activation: Callable | str = "identity",
++        latent_activation: Literal["identity", "relu", "softplus"] = "identity",
+         layer_factory: LayerFactory | None = None,
+         covariate_modeling_strategy: Literal[
+             "one_hot",
+@@ -475,6 +480,7 @@
+     ) -> None:
+         super().__init__()
+         self.distribution = distribution
++        self.latent_activation = latent_activation
+         self.var_eps = var_eps
+         self.input_dropout = nn.Dropout(p=input_dropout_rate)
+         self.fully_deterministic = False
+@@ -530,8 +536,21 @@
+ 
+         if distribution == "ln":
+             self.z_transformation = nn.Softmax(dim=-1)
+-        else:
++        elif latent_activation == "identity":
+             self.z_transformation = _identity
++        elif latent_activation == "relu":
++            self.z_transformation = nn.ReLU()
++        elif latent_activation == "softplus":
++            self.z_transformation = nn.Softplus()
++        else:
++            raise NotImplementedError(f"latent_activation {latent_activation} is not implemented")
++        if latent_activation == "relu":
++            # Avoid dead units at initialization: start every raw posterior mean around +1 so that
++            # relu(z) is active for all dimensions; the KL term later pulls unused dimensions to 0.
++            with torch.no_grad():
++                for m in self.mean_encoder.modules():
++                    if isinstance(m, nn.Linear) and m.out_features == n_output and m.bias is not None:
++                        m.bias.fill_(1.0)
+         if var_activation == "exp":
+             self.var_activation = torch.exp
+         elif var_activation == "pow2":

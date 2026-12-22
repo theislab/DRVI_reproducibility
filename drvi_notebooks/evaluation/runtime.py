@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.15.2
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: drvi
 #     language: python
@@ -227,7 +227,7 @@ for _, row in (
     embed = ad.read(logs_dir / "models" / run_id / "latent.h5ad")
 
     latent_dim_stats_start = datetime.now()
-    drvi.utils.tl.set_latent_dimension_stats(model, embed)
+    drvi.utils.tl.set_latent_dimension_stats(model, embed, vanished_threshold=1.0)
     latent_dim_stats_runtime = (datetime.now() - latent_dim_stats_start).total_seconds()
     
     interpretability_start = datetime.now()

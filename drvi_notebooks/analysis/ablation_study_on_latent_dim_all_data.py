@@ -6,401 +6,273 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.15.2
+#       jupytext_version: 1.19.1
 #   kernelspec:
-#     display_name: drvi-repr
+#     display_name: python_apptainer
 #     language: python
-#     name: drvi-repr
+#     name: python_apptainer
 # ---
+
+# # Latent-size (K) ablation: saturation of the number of employed latent factors (Supplementary Fig. 6)
+#
+# DRVI trained with different numbers of latent dimensions K, three seeds per (dataset, K).
+# A factor is vanished if its maximum absolute value over all cells is below 1. All metrics (LMS-SMI, scIB) are computed on
+# the non-vanished factors only, by `evaluation/k_ablation_metrics.py` (run list and one csv per run in `results/k_ablation_nonvanished`).
 
 # # Imports
 
-# %load_ext autoreload
-# %autoreload 2
-
-import os
-import matplotlib.pyplot as plt
-
-import warnings
-# warnings.filterwarnings(action='once')
-warnings.filterwarnings('ignore')
-
 # +
 import os
-from collections import OrderedDict
-
-import scanpy as sc
-import pandas as pd
-import numpy as np
 from pathlib import Path
 
+import anndata as ad
+import numpy as np
+import pandas as pd
+import scanpy as sc
 import matplotlib.pyplot as plt
+import matplotlib.lines as mlines
+from matplotlib.gridspec import GridSpec
 
-from drvi_notebooks.utils.data.adata_plot_pp import make_balanced_subsample
-from drvi_notebooks.utils.data.data_configs import get_data_info
-from drvi_notebooks.utils.run_info import get_run_info_for_dataset
-from drvi_notebooks.utils.latent import set_optimal_ordering
+from drvi_notebooks.utils.data import get_data_info
 # -
-sc.set_figure_params(vector_friendly=True, dpi_save=300)
+
+import warnings
+warnings.filterwarnings('ignore')
 
 import mplscience
-mplscience.available_styles()
 mplscience.set_style()
-
 
 # # Config
 
-cwd = os.getcwd()
-cwd
+proj_dir = Path(os.getcwd()).parent.parent
+output_dir = proj_dir / 'plots' / 'dim_effect'
+output_dir.mkdir(parents=True, exist_ok=True)
 
-proj_dir = Path(cwd).parent.parent
-proj_dir
-
-(proj_dir / 'plots' / 'dim_effect').mkdir(parents=True, exist_ok=True)
-
-logs_dir = Path(os.path.expanduser('~/workspace/train_logs'))
-logs_dir
-
-cat_10_pallete = sc.plotting.palettes.vega_10_scanpy
-cat_10_pallete_without_grey = [c for c in cat_10_pallete if c != '#7f7f7f']
-cat_20_pallete = sc.plotting.palettes.vega_20_scanpy
-wong_pallete = [
-    "#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7", "#000000",
-]
-cat_100_pallete = sc.plotting.palettes.godsnot_102
-
-
-# ## Data
-
-
-# ## Runs to load
-
-datasets = OrderedDict([
-    ('pancreas_scvelo', dict(
-        name='Developmental\npancreas',
-    )),
-    ('hlca', dict(
-        name='Human lung\ncell atlas',
-    )),
-    ('norman_hvg', dict(
-        # name='Norman\nPerturb-seq',
-        name='CRISPR screen\n',
-    )),
-    ('retina_organoid_hvg', dict(
-        name='Retina organoid\n',
-    )),
-    ('immune_hvg', dict(
-        name='Immune\n',
-    )),
-    ('pbmc_covid_hvg', dict(
-        name='PBMC\n',
-    )),
-    ('zebrafish_hvg', dict(
-        # name='Zebrafish\n',
-        name='Daniocell\n',
-    )),
-])
-datasets
-
-# +
-run_version = "4.3"
-
-all_embeds = {}
-for run_name in [
-    'immune_hvg_ablation',
-    'pancreas_scvelo_ablation',
-    'retina_organoid_hvg_ablation',
-    'norman_hvg_ablation',
-    'hlca_ablation',
-    'pbmc_covid_hvg_ablation',
-    'zebrafish_hvg_ablation',
-]:
-    print(run_name)
-
-    run_info = get_run_info_for_dataset(run_name)
-    RUNS_TO_LOAD = run_info.run_dirs
-    scatter_point_size = run_info.scatter_point_size
-    adata_to_transfer_obs = run_info.adata_to_transfer_obs
-    if adata_to_transfer_obs is not None:
-        adata_to_transfer_obs = sc.read(adata_to_transfer_obs)
-    
-    for k,v in RUNS_TO_LOAD.items():
-        if not os.path.exists(v):
-            raise ValueError(f"{v} does not exists.")
-        
-    embeds = {}
-    random_order = None
-    for method_name, run_path in RUNS_TO_LOAD.items():
-        if int(method_name.split(" ")[0]) < 32:
-            continue
-        if int(method_name.split(" ")[0]) > 512:
-            continue
-        print(method_name)
-        if str(run_path).endswith(".h5ad"):
-            embed = sc.read(run_path)
-        else:
-            embed = sc.read(run_path / 'latent.h5ad')
-        set_optimal_ordering(embed, key_added='optimal_var_order', metric='euclidean+')
-        if random_order is None:
-            random_order = embed.obs.sample(frac=1.).index
-        embed = embed[random_order].copy()
-        embeds[method_name] = embed
-        if adata_to_transfer_obs is not None:
-            for col in adata_to_transfer_obs.obs.columns:
-                if col not in embed.obs.columns:
-                    embed.obs[col] = adata_to_transfer_obs.obs[col]
-
-    all_embeds[run_name.split("_ablation")[0]] = embeds
-all_embeds.keys()
-# -
-
-
-
-all_info = {
-    run_name: get_data_info(run_name, run_version)
-    for run_name in all_embeds.keys()
+# dataset colors of the first submission
+DATASET_COLORS = {
+    'immune_hvg': '#1f77b4', 'pancreas_scvelo': '#ff7f0e', 'norman_hvg': '#d62728',
+    'hlca': '#9467bd', 'pbmc_covid_hvg': '#8c564b', 'zebrafish_hvg': '#e377c2',
 }
+LEGEND_ORDER = ['immune_hvg', 'pancreas_scvelo', 'norman_hvg', 'hlca', 'pbmc_covid_hvg', 'zebrafish_hvg']
+ALL_DATA_KS = [32, 64, 128, 256, 512]
+EXAMPLE_KS = [32, 64, 128]   # panel a: Immune, seed 1
+# benchmarked methods shown as reference lines in panel d (v3_1 scIB of the benchmark, mean over seeds)
+REFERENCE_METHODS = ['DRVI', 'DRVI-AP', 'scVI', 'PCA', 'ICA', 'MOFA', 'LIGER', 'scETM']
 
+# # Runs and metrics
 
+results_dir = proj_dir / 'results' / 'k_ablation_nonvanished'
+runs_df = pd.concat([pd.read_csv(results_dir / ds / 'runs.csv') for ds in LEGEND_ORDER], ignore_index=True)
+metric_files = [results_dir / r.dataset / f'{r.run_name}.csv' for r in runs_df.itertuples()]
+metrics_df = pd.concat([pd.read_csv(f) for f in metric_files if f.exists()], ignore_index=True)
+runs_df = runs_df.merge(metrics_df.drop(columns=['output_dir', 'n_latent']), on=['dataset', 'run_name'], how='left')
+pooled = runs_df[runs_df['pooled']]
+VANISH_THRESHOLD = 1.0
+DATASETS = {ds: dict(name=g['Dataset'].iloc[0], bench_k=int(g['bench_k'].iloc[0]), ks=sorted(g['n_latent'].unique()))
+            for ds, g in pooled.groupby('dataset')}
+SCIB_DATASETS = pooled.loc[pooled['scib_total'].notna(), 'dataset'].unique().tolist()
+runs_df.to_csv(output_dir / 'k_ablation_runs_nonvanished.csv', index=False)
+pooled.groupby(['Dataset', 'n_latent'])['seed'].apply(lambda s: ','.join(map(str, sorted(s)))).unstack('n_latent').fillna('')
 
-for run_name, embeds in all_embeds.items():
-    print(run_name)
-    for method_name, embed in embeds.items():
-        print(method_name)
-        k = all_info[run_name]['cell_type_key']
-        non_vanished_vars = np.arange(embed.n_vars)[np.abs(embed.X).max(axis=0) >= 1]
-        embed_balanced = make_balanced_subsample(embed, k)
-        dim_order = np.abs(embed_balanced.X).argmax(axis=0).argsort().tolist()
-        sc.pl.heatmap(
-            embed_balanced,
-            embed.var.iloc[[x for x in dim_order if x in non_vanished_vars]].index,
-            k,
-            layer=None,
-            figsize=(10, len(embed.obs[k].unique()) / 6),
-            var_group_rotation=45,
-            show_gene_labels=True,
-            dendrogram=False,
-            vcenter=0, vmin=-4, vmax=4,
-            cmap='RdBu_r',
-            show=False,
-        )
-        
-        plt.savefig(proj_dir / 'plots' / 'dim_effect' / f'heatmap_of_non_vanished_dims_{k}_{method_name}.pdf', bbox_inches='tight')
-        plt.show()
+# Pooled runs without metrics (should be empty)
+pooled[pooled['LMS-SMI'].isna() | (pooled['dataset'].isin(SCIB_DATASETS) & pooled['scib_total'].isna())][['Dataset', 'n_latent', 'seed', 'run_name']]
 
+metrics = ['n_non_vanished', 'LMS-SMI', 'scib_total']
+summary_df = pooled.groupby(['dataset', 'Dataset', 'n_latent'])[metrics].agg(['mean', 'std', 'count'])
+summary_df.columns = [f'{m} ({s})' for m, s in summary_df.columns]
+summary_df = summary_df.reset_index()
+summary_df.to_csv(output_dir / 'k_ablation_summary_nonvanished.csv', index=False)
+summary_df.round(3)
 
+# scIB of the benchmarked methods on the Immune dataset (benchmark, K = 32; evaluation/metric_result_plotting.py)
+bench_df = pd.read_csv(proj_dir / 'plots' / 'evaluationv2' / 'hvg' / 'all_metrics_raw.csv')
+reference_scib = bench_df[(bench_df['Dataset'] == 'Immune') & bench_df['Model'].isin(REFERENCE_METHODS)].groupby('Model')['scib_total'].mean()
+reference_scib.sort_values()
 
-# # Number of vanished dimensions
-
-for run_name, embeds in all_embeds.items():
-    print(run_name)
-    
-    fig, axes = plt.subplots(3, len(embeds), figsize=(15, 9), sharex=False, sharey='row')
-
-    # Mapping metric names to y-axis titles
-    metric_names = ["Max absolute value", "Mean", "Std"]
-    log_titles = ["", " (log scale)"]
-    
-    for col, (method_name, embed) in enumerate(embeds.items()):
-        order = np.argsort(np.abs(embed.X).max(axis=0))[::-1]
-        max_value_array = np.abs(embed.X).max(axis=0)[order]
-        mean_array = embed.X.mean(axis=0)[order]
-        std_array = embed.X.std(axis=0)[order]
-        ranks = np.arange(1, embed.n_vars + 1)
-    
-        # Mapping arrays to the y-axis titles
-        metric_arrays = [max_value_array, mean_array, std_array]
-    
-        for row, (y_axis_title, x) in enumerate(zip(metric_names, metric_arrays)):
-            for is_log in [True, False]:
-                ax = axes[row, col]
-                ax.plot(ranks, x, 'o', markersize=3, color='b')  # Plot points
-                ax.plot(ranks, x, linestyle='-', color='b')  # Solid line plot
-                
-                if is_log:
-                    ax.set_yscale('log')
-                    ax.set_title(f"{method_name} {log_titles[1]}")
-                else:
-                    ax.set_title(f"{method_name}")
-    
-                if col == 0:
-                    ax.set_ylabel(y_axis_title)
-                
-                if row == 2:
-                    ax.set_xlabel('Rank based on max value')
-                    
-                ax.grid(axis='x')
-                
-                # Remove legends
-                # ax.legend().remove()
-    
-    plt.tight_layout()
-    plt.savefig(proj_dir / 'plots' / 'dim_effect' / f'combined_plot_{run_name}.pdf', bbox_inches='tight')
-    plt.show()
-
-
-
-
-
-LEGEND = False
+# # Plots
 
 # +
-import matplotlib.patches as mpatches
+LABELS = {'n_non_vanished': 'Number of\nnon-vanished factors', 'LMS-SMI': 'LMS-SMI', 'scib_total': 'Total scIB score'}
 
-palette_label_mapping = {k: datasets[k]['name'].replace("\n", " ") for k in datasets}
-def plot_the_metric(df, y_label, log_y=False, palette=None, palette_label_mapping=palette_label_mapping):
-    if palette is None:
-        palette = dict(zip(list(df.drop(columns=['n_latent']).iloc[-1].sort_values(ascending=False).index), cat_10_pallete))
-    
-    plt.figure(figsize=(5, 3))
-    
-    x = df['n_latent']
-    
-    for i, run_name in enumerate(df.columns):
-        if run_name == 'n_latent':
+
+def plot_vs_k(ax, ds, metric, ks, data=None):
+    data = pooled if data is None else data
+    color = DATASET_COLORS[ds]
+    df = data[(data['dataset'] == ds) & data['n_latent'].isin(ks)].dropna(subset=[metric])
+    stats = df.groupby('n_latent')[metric].agg(['mean', 'std'])
+    ax.errorbar(stats.index, stats['mean'], yerr=stats['std'].fillna(0), color=color, linestyle='--', linewidth=1,
+                marker='o', markersize=3.5, capsize=2, zorder=3)
+
+
+def format_k_axis(ax, ks):
+    ax.set_xscale('log', base=2)
+    ticks = [k for k in ks if (k & (k - 1)) == 0]
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([str(k) for k in ticks], rotation=90)
+    ax.minorticks_off()
+    for k in ks:
+        ax.axvline(k, linestyle=':', color='grey', linewidth=0.5, zorder=-10)
+    ax.set_xlabel('Number of latent dimensions')
+    ax.grid(False)
+
+
+def panel_label(ax, letter, x=-0.3, y=1.08):
+    ax.text(x, y, letter, transform=ax.transAxes, fontsize=10, fontweight='bold', va='bottom', ha='left')
+
+
+# +
+plt.rcParams.update({'font.size': 7, 'axes.labelsize': 7, 'axes.titlesize': 8, 'xtick.labelsize': 6, 'ytick.labelsize': 6})
+fig = plt.figure(figsize=(7.2, 8.4))
+gs = GridSpec(4, 3, figure=fig, height_ratios=[1, 1, 1.15, 1.15], hspace=0.75, wspace=0.45)
+
+# a: max |z| and s.d. of each factor of Immune models (seed 1), factors ranked by max |z|
+immune_runs = pooled[(pooled['dataset'] == 'immune_hvg') & (pooled['seed'] == 1)].set_index('n_latent')
+for j, k in enumerate(EXAMPLE_KS):
+    x = np.asarray(ad.read_h5ad(Path(immune_runs.loc[k, 'output_dir']) / 'latent.h5ad').X)
+    max_abs = np.abs(x).max(axis=0)
+    order = np.argsort(max_abs)[::-1]
+    ranks = np.arange(1, k + 1)
+    ax_max, ax_std = fig.add_subplot(gs[0, j]), fig.add_subplot(gs[1, j])
+    ax_max.plot(ranks, max_abs[order], '-o', markersize=1.5, linewidth=0.8, color=DATASET_COLORS['immune_hvg'])
+    ax_max.axhline(VANISH_THRESHOLD, color='black', linestyle='--', linewidth=0.7)
+    ax_max.set_ylim(0, 10)
+    ax_max.set_title(f'Latent size = {k}')
+    ax_std.plot(ranks, x.std(axis=0)[order], '-o', markersize=1.5, linewidth=0.8, color=DATASET_COLORS['immune_hvg'])
+    ax_std.set_yscale('log')
+    ax_std.set_ylim(1e-4, 2)
+    for ax_, ylabel in [(ax_max, 'Max absolute value'), (ax_std, 'Std')]:
+        ax_.set_ylabel(ylabel)
+        ax_.set_xlabel('Rank based on max value')
+        ax_.grid(axis='y', linewidth=0.4)
+        ax_.grid(axis='x', visible=False)
+    if j == 0:
+        panel_label(ax_max, 'a', x=-0.35, y=1.12)
+    if j == len(EXAMPLE_KS) - 1:
+        ax_max.text(k, VANISH_THRESHOLD, 'threshold 1', ha='right', va='bottom', fontsize=6)
+
+# b-d: Immune, all K
+immune_ks = DATASETS['immune_hvg']['ks']
+for j, (metric, letter) in enumerate(zip(metrics, 'bcd')):
+    ax = fig.add_subplot(gs[2, j])
+    plot_vs_k(ax, 'immune_hvg', metric, immune_ks)
+    format_k_axis(ax, immune_ks)
+    ax.set_ylabel(LABELS[metric])
+    panel_label(ax, letter)
+    if metric == 'scib_total':
+        # benchmarked methods (red), labels spread so that they do not overlap
+        ymin = min(reference_scib.min(), pooled.query("dataset == 'immune_hvg'")['scib_total'].min()) - 0.01
+        ymax = max(reference_scib.max(), pooled.query("dataset == 'immune_hvg'")['scib_total'].max()) + 0.01
+        ax.set_ylim(ymin, ymax)
+        prev = -np.inf
+        for method, value in reference_scib.sort_values().items():
+            ax.axhline(value, color='red', linestyle='--', linewidth=0.6, zorder=-5)
+            y = max(value, prev + 0.065 * (ymax - ymin))
+            ax.text(1.02, (y - ymin) / (ymax - ymin), method, color='red', fontsize=5.5, va='center', ha='left', transform=ax.transAxes)
+            prev = y
+
+# e-g: all datasets, K = 32-512
+for j, (metric, letter) in enumerate(zip(metrics, 'efg')):
+    ax = fig.add_subplot(gs[3, j])
+    for ds in LEGEND_ORDER:
+        if metric == 'scib_total' and ds not in SCIB_DATASETS:
             continue
-        plt.plot(x, df[run_name], 'o', markersize=6, color=palette[run_name])  # Plot points
-        plt.plot(x, df[run_name], linestyle='--', color=palette[run_name])  # Dotted line plot
-        
-    # Setting labels and title
-    plt.xlabel('Number of latent dimensions')
-    plt.ylabel(y_label)
-    if log_y:
-        plt.yscale('log', base=10) 
-    
-    plt.xticks(x, x, rotation=90)
-                    
-    # if zero_center:
-    #     plt.ylim(ymin=0)
-    
-    # Adding vertical dotted lines for each n_latent value
-    for val in x:
-        plt.axvline(x=val, linestyle=':', color='grey', zorder=-10)
+        plot_vs_k(ax, ds, metric, ALL_DATA_KS)
+        # ring: K used for the dataset in the benchmark
+        bench_k = DATASETS[ds]['bench_k']
+        bench_mean = pooled[(pooled['dataset'] == ds) & (pooled['n_latent'] == bench_k)][metric].mean()
+        ax.scatter([bench_k], [bench_mean], s=70, facecolors='none', edgecolors=DATASET_COLORS[ds], linewidths=1.2, zorder=5)
+    format_k_axis(ax, ALL_DATA_KS)
+    ax.set_ylabel(LABELS[metric])
+    panel_label(ax, letter)
 
-    if LEGEND:
-        plt.legend(handles=[mpatches.Patch(color=c, label=palette_label_mapping[l]) for l, c in palette.items()],
-                   loc='upper left', bbox_to_anchor=(1.1, 1.))
-
-    plt.grid(False)
-    return plt
-
-
+handles = [mlines.Line2D([], [], color=DATASET_COLORS[ds], marker='o', markersize=4, linestyle='--', label=DATASETS[ds]['name'])
+           for ds in LEGEND_ORDER]
+handles.append(mlines.Line2D([], [], color='.3', marker='o', markersize=7, markerfacecolor='none', linestyle='', label='K of the benchmark'))
+fig.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, 0.045), ncol=7, frameon=False, fontsize=6.5)
+fig.savefig(output_dir / 'supp_vanish_all_lineplots.pdf', bbox_inches='tight')
+plt.show()
 # -
 
-palette = dict(zip(list(all_embeds.keys()), cat_10_pallete))
+# # Supplementary Fig. 7: Immune with all genes (a-c) and Daniocell (d,e) up to K = 2048
+#
+# Same style as Supplementary Fig. 6. Immune with all genes is trained with the architecture of Daniocell (256, 256). Saved as
+# `supp_vanish_continue_big.pdf`.
 
-plt.figure(figsize=(10, 2))
-plt.plot([0, 1], [0, 1], 'o', markersize=6, color='red')
-plt.legend(handles=[mpatches.Patch(color=c, label=palette_label_mapping[l]) for l, c in palette.items()],
-               loc='lower center', ncol=10, bbox_to_anchor=(0.5, 1.5))
-plt.savefig(proj_dir / 'plots' / 'dim_effect' / 'legend_for_combined_plots.pdf', bbox_inches='tight')
+runs_all = pd.read_csv(results_dir / 'immune_all' / 'runs.csv')
+metric_files = [results_dir / 'immune_all' / f'{r.run_name}.csv' for r in runs_all.itertuples()]
+runs_all = runs_all.merge(pd.concat([pd.read_csv(f) for f in metric_files if f.exists()], ignore_index=True).drop(columns=['output_dir', 'n_latent']),
+                          on=['dataset', 'run_name'], how='left')
+pooled_all = runs_all[runs_all['pooled']]
+DATASET_COLORS['immune_all'] = DATASET_COLORS['immune_hvg']
+pooled_all.groupby('n_latent')[metrics].agg(['mean', 'std', 'count']).round(3)
+
+fig = plt.figure(figsize=(7.2, 3.9))
+gs = GridSpec(2, 3, figure=fig, hspace=0.95, wspace=0.5)
+panels = [(0, 0, 'immune_all', 'n_non_vanished', 'a'), (0, 1, 'immune_all', 'LMS-SMI', 'b'), (0, 2, 'immune_all', 'scib_total', 'c'),
+          (1, 0, 'zebrafish_hvg', 'n_non_vanished', 'd'), (1, 1, 'zebrafish_hvg', 'LMS-SMI', 'e')]
+for row, col, ds, metric, letter in panels:
+    ax = fig.add_subplot(gs[row, col])
+    data = pooled_all if ds == 'immune_all' else pooled
+    ks = sorted(data.loc[data['dataset'] == ds, 'n_latent'].unique())
+    plot_vs_k(ax, ds, metric, ks, data=data)
+    if ds == 'zebrafish_hvg':
+        bench_k = DATASETS[ds]['bench_k']
+        bench_mean = pooled[(pooled['dataset'] == ds) & (pooled['n_latent'] == bench_k)][metric].mean()
+        ax.scatter([bench_k], [bench_mean], s=70, facecolors='none', edgecolors=DATASET_COLORS[ds], linewidths=1.2, zorder=5)
+    format_k_axis(ax, ks)
+    ax.set_ylabel(LABELS[metric])
+    if metric != 'scib_total':
+        ax.set_ylim(bottom=0)
+    panel_label(ax, letter)
+handles = [mlines.Line2D([], [], color=DATASET_COLORS['immune_all'], marker='o', markersize=4, linestyle='--', label='Immune, all genes'),
+           mlines.Line2D([], [], color=DATASET_COLORS['zebrafish_hvg'], marker='o', markersize=4, linestyle='--', label='Daniocell'),
+           mlines.Line2D([], [], color='.3', marker='o', markersize=7, markerfacecolor='none', linestyle='', label='K of the benchmark')]
+fig.legend(handles=handles, loc='center', bbox_to_anchor=(0.83, 0.27), frameon=False, fontsize=6.5)
+fig.savefig(output_dir / 'supp_vanish_continue_big.pdf', bbox_inches='tight')
 plt.show()
 
-embed_names_list = list(all_embeds[list(all_embeds.keys())[0]].keys())
-
-plot_df = pd.DataFrame({
-    'n_latent': [int(x.split(" ")[0]) for x in embed_names_list],
-    **{
-        f'{run_name}': [(np.abs(embeds[x].X).max(axis=0) > 0.1).sum() for x in list(embeds.keys())]
-        for run_name, embeds in all_embeds.items()
-    }}
-)
-plot_df
-
-plt = plot_the_metric(plot_df, 'Number of \nnon-valished factors', palette=palette)
-plt.savefig(proj_dir / 'plots' / 'dim_effect' / 'n_nonvanished_combined_plot.pdf', bbox_inches='tight')
-plt.show()
-
-
-
-
-
-
-
-# # Disentanglement comparison
+# # Supplementary table
+#
+# One row per dataset and K (all K of the ablation; three seeds each): non-vanished factors and the fraction of the K factors they use,
+# LMS-SMI and MSAS-SMI (non-vanished factors only; relative LMS-SMI = mean / best mean over K of the dataset), total scIB (datasets with a batch),
+# and the K of the benchmark. Saved as `supp_table_k_ablation.csv`.
 
 # +
-######################################
-# Please run disentanglemnt notebook #
-######################################
+n_proxies = {}
+for ds in DATASETS:
+    ct_key = get_data_info(ds, '4.3')['cell_type_key']
+    obs = ad.read_h5ad(Path(pooled.query("dataset == @ds")['output_dir'].iloc[0]) / 'latent.h5ad', backed='r').obs
+    if ct_key not in obs.columns:
+        obs = ad.read_h5ad(Path(get_data_info(ds, '4.3')['data_path']).expanduser(), backed='r').obs
+    n_proxies[ds] = int(obs[ct_key].nunique())
 
-# +
-disentanglement_results = []
-for run_name in all_embeds.keys():
-    try:
-        df_ = pd.read_csv(proj_dir / 'results' / f'eval_disentanglement_{run_name}_ablation_all.csv', index_col=0)
-        df_.columns = df_.columns.str.replace('SMI-disc', 'SMI')
-        df_['dataset'] = run_name
-        disentanglement_results.append(df_)
-    except:
-        continue
-    
-disentanglement_results_df = pd.concat(disentanglement_results)
-disentanglement_results_df['n_latent'] = disentanglement_results_df['Method'].str.split(" ").str[0].astype(int)
-disentanglement_results_df = disentanglement_results_df.query("512 >= n_latent >= 32")
-disentanglement_results_df
-
-# +
-disentanglement_results = {}
-for metric_comb in disentanglement_results_df.columns:
-    if '-' not in metric_comb:
-        continue
-    df_ = disentanglement_results_df[['n_latent', metric_comb, 'dataset']]
-    df_ = df_.pivot(index='n_latent', columns='dataset', values=metric_comb)
-    disentanglement_results[metric_comb] = df_
-
-disentanglement_results[f"LMS-SMI"]
-# -
-for metric_comb in disentanglement_results:
-    print(metric_comb)
-    plot_df = disentanglement_results[metric_comb].copy()
-    plt = plot_the_metric(plot_df.reset_index(), f"{metric_comb}", palette=palette)
-    # plot_df = plot_df / (plot_df.iloc[0] + 1e-10)
-    # plt = plot_the_metric(plot_df.reset_index(), f"{metric_comb} gain over\n32 dimensions")
-    plt.savefig(proj_dir / 'plots' / 'dim_effect' / f'disentanglement_{metric_comb}_combined_plot.pdf', bbox_inches='tight')
-    plt.show()
-
-
-
-# # Integration quality comparison
-
-
-# +
-integration_results = {}
-for metric_name in ['Bio conservation', 'Batch correction', 'Total']:
-    integration_results[f"{metric_name}"] = pd.DataFrame({
-        'n_latent': [int(x.split(" ")[0]) for x in embed_names_list],
-        **{
-            f'{run_name}': np.zeros(len(embed_names_list))
-            for run_name, embeds in all_embeds.items()
-            if all_info[run_name]['condition_key'] is not None
-        }}
-    ).set_index('n_latent')
-
-for run_name in all_embeds.keys():
-    if all_info[run_name]['condition_key'] is None:
-        continue
-    try:
-        scib_df = pd.read_csv(proj_dir / 'results' / f'scib_results_{run_name}_ablation.csv', index_col=0).reset_index(names='method')
-    except:
-        continue
-    scib_df = scib_df[['method', 'Bio conservation', 'Batch correction', 'Total']]
-    scib_df = scib_df.set_index('method')
-    scib_df.index = scib_df.index.str.split(" ").str[0].astype(int)
-
-    for metric_name in scib_df.columns:
-        integration_results[f"{metric_name}"][run_name] = scib_df[metric_name]
-
-integration_results[f"Total"]
+table_metrics = ['n_non_vanished', 'LMS-SMI', 'MSAS-SMI', 'scib_total']
+table = pooled.groupby(['dataset', 'n_latent'])[table_metrics].agg(['mean', 'std'])
+table.columns = [f'{m} ({s})' for m, s in table.columns]
+table = table.reset_index()
+# the table uses the dataset names of the supplementary dataset tables
+TABLE_NAMES = {'Developmental pancreas': 'Developmental Pancreas', 'Human lung cell atlas': 'HLCA-core', 'PBMC COVID': 'PBMC'}
+table['Dataset'] = table['dataset'].map({k: v['name'] for k, v in DATASETS.items()}).replace(TABLE_NAMES)
+table['Proxies'] = table['dataset'].map(n_proxies)
+table['Factors used'] = table['n_non_vanished (mean)'] / table['n_latent']
+table['LMS-SMI vs best K'] = table['LMS-SMI (mean)'] / table.groupby('dataset')['LMS-SMI (mean)'].transform('max')
+table['Benchmark K'] = table['n_latent'] == table['dataset'].map({k: v['bench_k'] for k, v in DATASETS.items()})
+table['dataset'] = pd.Categorical(table['dataset'], LEGEND_ORDER, ordered=True)
+supp_table = table.sort_values(['dataset', 'n_latent'])[[
+    'Dataset', 'Proxies', 'n_latent', 'Benchmark K',
+    'n_non_vanished (mean)', 'n_non_vanished (std)', 'Factors used',
+    'LMS-SMI (mean)', 'LMS-SMI (std)', 'LMS-SMI vs best K', 'MSAS-SMI (mean)', 'MSAS-SMI (std)', 'scib_total (mean)', 'scib_total (std)',
+]].rename(columns={'n_latent': 'K', 'n_non_vanished (mean)': 'Non-vanished factors (mean)', 'n_non_vanished (std)': 'Non-vanished factors (s.d.)',
+                   'LMS-SMI (std)': 'LMS-SMI (s.d.)', 'MSAS-SMI (std)': 'MSAS-SMI (s.d.)',
+                   'scib_total (mean)': 'Total scIB (mean)', 'scib_total (std)': 'Total scIB (s.d.)'})
+supp_table.round(3).to_csv(output_dir / 'supp_table_k_ablation.csv', index=False)
+supp_table.round(3)
 # -
 
-for metric in integration_results.keys():
-    plot_df = integration_results[metric].copy()
-    title = metric
-    if title == 'Total':
-        title = 'Total SCIB score'
-    plt = plot_the_metric(plot_df.reset_index(), title, palette=palette)
-    plt.savefig(proj_dir / 'plots' / 'dim_effect' / f'integration_{metric}_combined_plot.pdf', bbox_inches='tight')
-    plt.show()
+# # Numbers for the text
 
+summary_df.pivot(index='n_latent', columns='Dataset', values='LMS-SMI (mean)').round(3)
 
+summary_df.pivot(index='n_latent', columns='Dataset', values='n_non_vanished (mean)').round(1)
+
+summary_df.pivot(index='n_latent', columns='Dataset', values='scib_total (mean)').dropna(axis=1, how='all').round(3)

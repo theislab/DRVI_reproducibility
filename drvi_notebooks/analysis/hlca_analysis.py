@@ -48,6 +48,7 @@ from drvi_notebooks.utils.data import data_registry, get_data_info
 from drvi_notebooks.utils.run_info import get_run_info_for_dataset
 from drvi_notebooks.utils.method_info import pretify_method_name
 from drvi_notebooks.utils.misc import get_runs_by_model_tags
+from drvi_notebooks.utils.plotting import plot_latent_dims_in_umap, symmetric_vlim
 
 import wandb
 from gprofiler import GProfiler
@@ -173,7 +174,7 @@ embed_new_filename = run_paths['DRVI'] / 'latent_v2_5.h5ad'
 
 if not embed_new_filename.exists():
     embed_drvi.var['title_prev'] = embed_drvi.var['title']
-    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=0.5)
+    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=1.0)
     
     print(np.all(embed_drvi.var['title'] == embed_drvi.var['title_prev']))  # Good. no change of DR orders
     
@@ -247,6 +248,7 @@ for method_name, embed in embeds.items():
     vars['not_interesting'] = np.logical_or(vars['van'], vars['plot_order']==sim_matrix.shape[1])
     vars = pd.concat([vars.query('~not_interesting').sort_values('plot_order'), vars.query('not_interesting').sort_values('order')])
     # method_embed_subset.X = (method_embed_subset.X / method_embed_subset.X.max(axis=0, keepdims=True))
+    vmin, vmax = symmetric_vlim(method_embed_subset.X)  # single linear color scale, symmetric around zero
     fig = sc.pl.heatmap(
         method_embed_subset,
         vars['title'],
@@ -259,7 +261,7 @@ for method_name, embed in embeds.items():
         figsize=(10, 8),
         show_gene_labels=True,
         dendrogram=False,
-        vcenter=0,
+        vmin=vmin, vmax=vmax,
         cmap=drvi.utils.pl.cmap.saturated_red_blue_cmap, show=False,
         swap_axes=True,
     )
@@ -291,7 +293,7 @@ for method_name, embed in embeds.items():
 
 # +
 size = 3
-methods_to_plot = ["DRVI", "DRVI-AP", "scVI", "scETM", "MOFA", "LIGER", "MICHIGAN", "PCA", "ICA", "TCVAE", "scVI-PCA", "scVI-ICA",]
+methods_to_plot = ["DRVI", "DRVI-AP", "scVI", "scETM", "MOFA", "LIGER", "MICHIGAN", "PCA", "ICA", "BTCVAE", "scVI-PCA", "scVI-ICA",]
 
 # dataset column is overridden in LIGER. reverting
 embeds['LIGER'].obs['dataset'] = adata[embeds['LIGER'].obs.index].obs['dataset']
@@ -418,7 +420,7 @@ fig.savefig(output_dir / f'interpretability_all.pdf', bbox_inches='tight', dpi=3
 # ## Interpret each non-cell-type dimension
 
 interesting_dims = [
-    "DR 27+", "DR 29+", "DR 14+", "DR 20+", "DR 19-", "DR 22+", "DR 23-", "DR 27+", "DR 27-", 
+    "DR 27+", "DR 29+", "DR 14+", "DR 20+", "DR 19-", "DR 22+", "DR 23-", "DR 27-", 
     "DR 28+", "DR 28-", "DR 30+", "DR 33+", "DR 33-", "DR 36-", "DR 37-", "DR 38+", "DR 40+", "DR 41+", 
     "DR 42+", "DR 43+", "DR 44+", "DR 46+", "DR 48+", "DR 49-", "DR 50+", "DR 60-", "DR 64-" 
 ]
@@ -427,7 +429,17 @@ plt.tight_layout()
 fig.savefig(output_dir / f'drvi_interpretability_for_process_dimensions.pdf', bbox_inches='tight', dpi=200)
 plt.show()
 
-fig = drvi.utils.pl.plot_latent_dims_in_umap(embed, directional=True, ncols=5, show=False, wspace=0.1, hspace=0.25, color_bar_rescale_ratio=0.95,
+# Same non-cell-type factor directions, ranked by the data-dependent in-distribution (IND) score instead of the gene score.
+
+ind_df = model.get_interpretability_scores(embed, adata, key='IND_linear_weighted_mean', gene_symbols='feature_name')
+fig = drvi.utils.pl.plot_interpretability_scores(ind_df, score_threshold=0.1, ncols=5, show=False, dim_subset=interesting_dims, color='#1f4e79')
+for ax in fig.axes:
+    ax.set_xlabel('IND score')
+fig.savefig(output_dir / 'drvi_ind_interpretability_for_process_dimensions.pdf', bbox_inches='tight', dpi=300)
+fig.savefig(output_dir / 'drvi_ind_interpretability_for_process_dimensions.png', bbox_inches='tight', dpi=200)
+plt.show()
+
+fig = plot_latent_dims_in_umap(embed, directional=True, ncols=5, show=False, wspace=0.1, hspace=0.25, color_bar_rescale_ratio=0.95,
                                              dim_subset=interesting_dims)
 fig.savefig(output_dir / f'drvi_interesting_nonct_latents_on_umap.pdf', bbox_inches='tight', dpi=300)
 plt.show()
@@ -502,8 +514,9 @@ for i in range(3):
             # Plot emb
             ax = axes[row, 0]
             embed.obs['_tmp'] = embed.X[:, dim_id].flatten().tolist()
+            vmin, vmax = symmetric_vlim(embed.obs['_tmp'])  # single linear color scale, symmetric around zero
             sc.pl.embedding(
-                embed, 'X_umap', color='_tmp', vcenter=0, 
+                embed, 'X_umap', color='_tmp', vmin=vmin, vmax=vmax, 
                 cmap=drvi.utils.pl.cmap.saturated_sky_cmap if direction == '+' else drvi.utils.pl.cmap.saturated_sky_cmap.reversed(),
                 show=False, frameon=False, ax=ax,
             )
@@ -624,59 +637,15 @@ fig = drvi.utils.pl.plot_relevant_genes_on_umap(adata, embed, traverse_adata, "c
 
 # # Emergence of rare cell-types when clustering
 
+# Supplementary Fig. 3 (rare cell types, DRVI factor directions versus Leiden clustering) is drawn by `hlca_rare_cell_types_vs_leiden.py` from the Leiden clusterings computed here.
+
 embed_drvi = embeds['DRVI']
 model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
 adata.obsm['X_umap_drvi'] = embed_drvi[adata.obs.index].obsm['X_umap']
 
-drvi.utils.tl.set_latent_dimension_stats(model_drvi, embed_drvi)
+drvi.utils.tl.set_latent_dimension_stats(model_drvi, embed_drvi, vanished_threshold=1.0)
 drvi.utils.pl.plot_latent_dimension_stats(embed_drvi, ncols=2)
 
-resolutions_to_plot = [0.01, 0.2, 1., 1.5, 2., 2.5, 3., 4., 5., 6., 7.0, 8., 9., 10.]
-
-# ## Thresholding DRVI
-
-dim_indicators = pd.DataFrame(
-    np.vstack([
-    (embed_drvi.X[:, np.argmax(embed_drvi.var['title'] == 'DR 39')] > 4.7) + 0.,
-    (embed_drvi.X[:, np.argmax(embed_drvi.var['title'] == 'DR 32')] > 2) + 0.,
-    (embed_drvi.X[:, np.argmax(embed_drvi.var['title'] == 'DR 26')] < -2.3) + 0.,
-    (embed_drvi.X[:, np.argmax(embed_drvi.var['title'] == 'DR 34')] > 2.9) + 0.,
-    ]).astype(int).T,
-    columns = ['DR 39+', 'DR 32+', 'DR 26-', 'DR 34+']
-)
-dim_indicators[:3]
-
-# +
-from sklearn.metrics.pairwise import pairwise_distances
-interesting_cts = [
-    "AT0", "pre-TB secretory", "Migratory DCs", "Hillock-like",
-]
-ct_indicators = pd.get_dummies(embed_drvi.obs[cell_type_key])[interesting_cts] + 0.
-
-# For finding thresholds
-# aligned_cells = embed_drvi[embed_scvi.obs.index].X
-# for thr in np.arange(0.5, 8, 0.1):
-#     print(thr)
-#     dim_indicators = pd.DataFrame(
-#         np.vstack([
-#         (aligned_cells[:, np.argmax(embed.var['title'] == 'DR 39')] > thr) + 0.,
-#         (aligned_cells[:, np.argmax(embed.var['title'] == 'DR 32')] > thr) + 0.,
-#         (aligned_cells[:, np.argmax(embed.var['title'] == 'DR 26')] < -thr) + 0.,
-#         (aligned_cells[:, np.argmax(embed.var['title'] == 'DR 34')] > thr) + 0.,
-#         ]).astype(int).T,
-#         columns = ['DR 39+', 'DR 32+', 'DR 26-', 'DR 34+']
-#     )
-    
-#     pairwise_jaccard = 1 - pairwise_distances(ct_indicators.values.T, dim_indicators.values.T, metric="jaccard", n_jobs=-1)
-#     result = pd.DataFrame(pairwise_jaccard, index=interesting_cts, columns=dim_indicators.columns)
-#     drvi_threshold_jaccard = result.max(axis=1)
-#     print(drvi_threshold_jaccard)
-
-pairwise_jaccard = 1 - pairwise_distances(ct_indicators.values.T, dim_indicators.values.T, metric="jaccard", n_jobs=-1)
-result = pd.DataFrame(pairwise_jaccard, index=interesting_cts, columns=dim_indicators.columns)
-drvi_threshold_jaccard = result.max(axis=1)
-print(drvi_threshold_jaccard)
-# -
 # ## scVI rare cell-types emerge point
 
 if (RUNS_TO_LOAD['scVI'] / 'embed_with_multiple_res_leidens.h5ad').exists():
@@ -697,102 +666,6 @@ for res in cluster_resolutions:
 
 embed_scvi.write(RUNS_TO_LOAD['scVI'] / 'embed_with_multiple_res_leidens.h5ad')
 
-
-
-
-
-
-scvi_jaccard_results = {}
-ct_indicators = pd.get_dummies(embed_scvi.obs[cell_type_key])[interesting_cts] + 0.
-for res in cluster_resolutions:
-    key_added = f'leiden_{res}'
-    print("\n\n\n", key_added, embed_scvi.obs[key_added].nunique())
-    cluster_indicators = pd.get_dummies(embed_scvi.obs[key_added]) + 0.
-    pairwise_jaccard = 1 - pairwise_distances(ct_indicators.values.T, cluster_indicators.values.T, metric="jaccard", n_jobs=-1)
-    result = pd.DataFrame(pairwise_jaccard, index=interesting_cts, columns=cluster_indicators.columns)
-    scvi_jaccard_results[key_added] = result.max(axis=1)
-    print(scvi_jaccard_results[key_added])
-
-    if res not in resolutions_to_plot:
-        del scvi_jaccard_results[key_added]
-
-
-
-# +
-# Create a DataFrame from the dictionary
-df = pd.DataFrame(scvi_jaccard_results)
-
-# Reset the index so 'cell_type' becomes a column
-df = df.reset_index().rename(columns={'index': 'cell_type'})
-
-# Melt the DataFrame to long format for plotting
-df_melted = df.melt(id_vars='cell_type', var_name='leiden_resolution', value_name='jaccard_value')
-
-# Map resolutions to cluster counts
-df_melted['cluster_count'] = df_melted['leiden_resolution'].map(cluster_counts_scvi)
-
-# Sort by cluster count to keep x-axis in correct order
-df_melted = df_melted.sort_values('cluster_count')
-
-# Set up the seaborn style
-sns.set(style="whitegrid")
-
-# Create the line plot
-plt.figure(figsize=(15, 6))
-sns.lineplot(
-    data=df_melted,
-    x='cluster_count',
-    y='jaccard_value',
-    hue='cell_type',
-    marker='o'
-)
-
-# Customize x-axis to display both resolution and cluster count
-xticks = [cluster_counts_scvi[key] for key in cluster_counts_scvi if key in df.columns]
-xlabels = []
-for key in cluster_counts_scvi:
-    if key in df.columns:
-        res = key.split("_")[1]
-        label = f'resolution = {res}\n({cluster_counts_scvi[key]} clusters)' 
-        xlabels.append(label)
-plt.xticks(ticks=xticks, labels=xlabels, rotation=90)
-
-# Set plot titles and labels
-plt.title('Jaccard index values between rare cell-types and clusters')
-plt.xlabel('Leiden resolution (number of clusters)')
-plt.ylabel('Jaccard index')
-
-# Move the legend to the right
-plt.legend(title='Cell Type', bbox_to_anchor=(1.01, 0.2), loc='upper left')
-
-# Add dashed horizontal lines for fixed Jaccard values
-for cell_type, fixed_value in drvi_threshold_jaccard.items():
-    plt.axhline(
-        y=fixed_value,
-        color=sns.color_palette()[df['cell_type'].tolist().index(cell_type)],  # Match the color with the lines
-        linestyle='--',
-        label=f'{cell_type} (fixed)',
-        alpha=0.8
-    )
-    # Add text next to the line
-    plt.text(
-        x=max(df_melted['cluster_count']) + 10.5,  # Position slightly to the right of the last x tick
-        y=fixed_value,
-        s=f'DRVI - {cell_type}',
-        color=sns.color_palette()[df['cell_type'].tolist().index(cell_type)],  # Match the color with the line
-        va='center'
-    )
-
-plt.tight_layout()
-plt.savefig(output_dir / f'drvi_vs_clustering_rare_jaccard.pdf', bbox_inches='tight', dpi=300)
-plt.show()
-# -
-
-
-
-
-
-
 # ## DRVI rare cell-types emerge point
 
 if (RUNS_TO_LOAD['DRVI'] / 'embed_with_multiple_res_leidens.h5ad').exists():
@@ -804,7 +677,6 @@ else:
 
 cluster_counts_drvi = {}
 cluster_resolutions = [0.01, 0.2, 1., 1.5, 2., 2.5, 3., 3.5, 4., 5., 6., 7.0, 7.5, 8., 9., 10.]
-ct_indicators = pd.get_dummies(embed_drvi_leiden.obs[cell_type_key])[interesting_cts] + 0.
 for res in cluster_resolutions:
     key_added = f'leiden_{res}'
     if key_added not in embed_drvi_leiden.obs.columns:
@@ -814,369 +686,6 @@ for res in cluster_resolutions:
     print(key_added, cluster_counts_drvi[key_added])
 
 embed_drvi_leiden.write(RUNS_TO_LOAD['DRVI'] / 'embed_with_multiple_res_leidens.h5ad')
-
-
-
-drvi_jaccard_results = {}
-resolutions_to_plot = [0.01, 0.2, 1., 1.5, 2., 2.5, 3., 4., 5., 6., 7.0, 8., 9., 10.]
-for res in cluster_resolutions:
-    key_added = f'leiden_{res}'
-    print("\n\n\n", key_added, embed_drvi_leiden.obs[key_added].nunique())
-    cluster_indicators = pd.get_dummies(embed_drvi_leiden.obs[key_added]) + 0.
-    pairwise_jaccard = 1 - pairwise_distances(ct_indicators.values.T, cluster_indicators.values.T, metric="jaccard", n_jobs=-1)
-    result = pd.DataFrame(pairwise_jaccard, index=interesting_cts, columns=cluster_indicators.columns)
-    drvi_jaccard_results[key_added] = result.max(axis=1)
-    print(drvi_jaccard_results[key_added])
-
-    if res not in resolutions_to_plot:
-        del drvi_jaccard_results[key_added]
-
-
-
-# +
-# Create a DataFrame from the dictionary
-df = pd.DataFrame(drvi_jaccard_results)
-
-# Reset the index so 'cell_type' becomes a column
-df = df.reset_index().rename(columns={'index': 'cell_type'})
-
-# Melt the DataFrame to long format for plotting
-df_melted = df.melt(id_vars='cell_type', var_name='leiden_resolution', value_name='jaccard_value')
-
-# Map resolutions to cluster counts
-df_melted['cluster_count'] = df_melted['leiden_resolution'].map(cluster_counts_drvi)
-
-# Sort by cluster count to keep x-axis in correct order
-df_melted = df_melted.sort_values('cluster_count')
-
-# Set up the seaborn style
-sns.set(style="whitegrid")
-
-# Create the line plot
-plt.figure(figsize=(15, 6))
-sns.lineplot(
-    data=df_melted,
-    x='cluster_count',
-    y='jaccard_value',
-    hue='cell_type',
-    marker='o'
-)
-
-# Customize x-axis to display both resolution and cluster count
-xticks = [cluster_counts_drvi[key] for key in cluster_counts_drvi if key in df.columns]
-xlabels = []
-for key in cluster_counts_drvi:
-    if key in df.columns:
-        res = key.split("_")[1]
-        label = f'resolution = {res}\n({cluster_counts_drvi[key]} clusters)' 
-        xlabels.append(label)
-plt.xticks(ticks=xticks, labels=xlabels, rotation=90)
-
-# Set plot titles and labels
-plt.title('Jaccard index values between rare cell-types and clusters')
-plt.xlabel('Leiden resolution (number of clusters)')
-plt.ylabel('Jaccard index')
-
-# Move the legend to the right
-plt.legend(title='Cell Type', bbox_to_anchor=(1.01, 0.2), loc='upper left')
-
-# Add dashed horizontal lines for fixed Jaccard values
-for cell_type, fixed_value in drvi_threshold_jaccard.items():
-    plt.axhline(
-        y=fixed_value,
-        color=sns.color_palette()[df['cell_type'].tolist().index(cell_type)],  # Match the color with the lines
-        linestyle='--',
-        label=f'{cell_type} (fixed)',
-        alpha=0.8
-    )
-    # Add text next to the line
-    plt.text(
-        x=max(df_melted['cluster_count']) + 10.5,  # Position slightly to the right of the last x tick
-        y=fixed_value,
-        s=f'DRVI - {cell_type}',
-        color=sns.color_palette()[df['cell_type'].tolist().index(cell_type)],  # Match the color with the line
-        va='center'
-    )
-
-plt.tight_layout()
-plt.savefig(output_dir / f'drvi_vs_clustering_of_drvi_rare_jaccard.pdf', bbox_inches='tight', dpi=300)
-plt.show()
-# -
-
-
-# ## All in a single plot
-
-# +
-# Create a DataFrame from the dictionary
-max_x = 200
-cluster_counts = {
-    'DRVI': cluster_counts_drvi,
-    'scVI': cluster_counts_scvi,
-}
-
-df = pd.concat([
-    pd.DataFrame(scvi_jaccard_results).assign(method='scVI'),
-    pd.DataFrame(drvi_jaccard_results).assign(method='DRVI'),
-])
-
-# Reset the index so 'cell_type' becomes a column
-df = df.reset_index().rename(columns={'index': 'cell_type'})
-
-# Melt the DataFrame to long format for plotting
-df_melted = df.melt(id_vars=['cell_type', 'method'], var_name='leiden_resolution', value_name='jaccard_value')
-
-# Map resolutions to cluster counts
-df_melted['cluster_count'] = df_melted.apply(lambda row: cluster_counts[row['method']][row['leiden_resolution']], axis=1)
-
-# Sort by cluster count to keep x-axis in correct order
-df_melted = df_melted.sort_values('cluster_count')
-df_melted.rename(columns={'cell_type': 'Cell type', 'method': 'Method'}, inplace=True)
-df_melted = df_melted.query(f"cluster_count <= {max_x}")
-
-# Set up the seaborn style
-sns.set(style="whitegrid")
-
-
-# Create the line plot
-plt.figure(figsize=(15, 6))
-sns.lineplot(
-    data=df_melted,
-    x='cluster_count',
-    y='jaccard_value',
-    hue='Cell type',
-    style='Method',
-    style_order=['DRVI', 'scVI'],
-    marker='o',
-)
-
-# Customize x-axis to display both resolution and cluster count
-xticks = []
-xlabels = []
-for method_name in ['scVI', 'DRVI']:
-    xticks = xticks + [cluster_counts[method_name][key] for key in cluster_counts[method_name] if (float(key.split("leiden_")[1]) in resolutions_to_plot) and (cluster_counts[method_name][key] <= max_x)]
-    for key in cluster_counts[method_name]:
-        if key.startswith("leiden_") and (float(key.split("leiden_")[1]) in resolutions_to_plot) and (cluster_counts[method_name][key] <= max_x):
-            res = key.split("_")[1]
-            # label = f'{method_name} / resolution = {res} ({cluster_counts[method_name][key]} clusters)' 
-            label = f'' 
-            xlabels.append(label)
-plt.xticks(ticks=xticks, labels=xlabels, rotation=90)
-
-# Set plot titles and labels
-plt.title('Jaccard index values between rare cell-types and clusters')
-plt.xlabel('\n\n\n\n\nNumber of clusters')
-plt.ylabel('Jaccard index')
-# plt.xlim((0, ))
-
-# Move the legend to the right
-plt.legend(title='Cell Type', bbox_to_anchor=(1.01, 0.2), loc='upper left')
-
-# Add dashed horizontal lines for fixed Jaccard values
-for cell_type, fixed_value in drvi_threshold_jaccard.items():
-    plt.axhline(
-        y=fixed_value,
-        color=sns.color_palette()[df['cell_type'].tolist().index(cell_type)],  # Match the color with the lines
-        # linestyle='dotted',
-        linestyle='solid',
-        label=f'{cell_type} (fixed)',
-        alpha=0.8
-    )
-    # Add text next to the line
-    plt.text(
-        x=max_x + 5,  # Position slightly to the right of the last x tick
-        y=fixed_value,
-        s=f'DRVI - {cell_type}',
-        color=sns.color_palette()[df['cell_type'].tolist().index(cell_type)],  # Match the color with the line
-        va='center'
-    )
-
-# Add DRVI number of DRs to consider
-x_drvi_n_entity = np.logical_not(embed_drvi.var['vanished']).sum()
-plt.axvline(
-    x=x_drvi_n_entity,
-    color='k',
-    # linestyle='dashdot',
-    linestyle='solid',
-    alpha=1.0
-)
-plt.text(
-    x=x_drvi_n_entity + 2,
-    y=0.84,
-    s=f'Number of dimensions \nto check in DRVI: {x_drvi_n_entity}',
-    color='k',
-    ha='left',
-    va='top',
-    # rotation=90,
-)
-
-base_y = -0.06
-offset = -0.04
-plt.text(x=-50, y=base_y + 0 * offset, s=f'Number of clusters scVI', color='k', ha='left', va='top',)
-plt.text(x=-50, y=base_y + 1 * offset, s=f'Leiden resolution scVI', color='k', ha='left', va='top',)
-plt.text(x=-50, y=base_y + 3 * offset, s=f'Number of clusters DRVI', color='k', ha='left', va='top',)
-plt.text(x=-50, y=base_y + 4 * offset, s=f'Leiden resolution DRVI', color='k', ha='left', va='top',)
-for method_name in ['scVI', 'DRVI']:
-    for key in cluster_counts[method_name]:
-        if key.startswith("leiden_") and (float(key.split("leiden_")[1]) in resolutions_to_plot) and (cluster_counts[method_name][key] <= max_x):
-            res = key.split("_")[1]
-            _base_y = base_y if method_name == 'scVI' else base_y + 3 * offset
-            _x = cluster_counts[method_name][key]
-            plt.text(x=_x, y=_base_y + 0 * offset, s=f'{_x}', color='k', ha='center', va='top',)
-            plt.text(x=_x, y=_base_y + 1 * offset, s=f'{res}', color='k', ha='center', va='top',)
-        
-plt.gca().yaxis.grid(False)
-plt.tight_layout()
-plt.savefig(output_dir / f'drvi_scvi_vs_clustering_of_drvi_rare_jaccard.pdf', bbox_inches='tight', dpi=300)
-plt.show()
-
-# +
-# Create a DataFrame from the dictionary
-max_x = 200
-cluster_counts = {
-    'DRVI': cluster_counts_drvi,
-    'scVI': cluster_counts_scvi,
-}
-
-df = pd.concat([
-    pd.DataFrame(scvi_jaccard_results).assign(method='scVI'),
-    pd.DataFrame(drvi_jaccard_results).assign(method='DRVI'),
-])
-
-# Reset the index so 'cell_type' becomes a column
-df = df.reset_index().rename(columns={'index': 'cell_type'})
-
-# Melt the DataFrame to long format for plotting
-df_melted = df.melt(id_vars=['cell_type', 'method'], var_name='leiden_resolution', value_name='jaccard_value')
-
-# Map resolutions to cluster counts
-df_melted['cluster_count'] = df_melted.apply(lambda row: cluster_counts[row['method']][row['leiden_resolution']], axis=1)
-
-# Sort by cluster count to keep x-axis in correct order
-df_melted = df_melted.sort_values('cluster_count')
-df_melted.rename(columns={'cell_type': 'Cell type', 'method': 'Method'}, inplace=True)
-df_melted = df_melted.query(f"cluster_count <= {max_x}")
-
-# Set up the seaborn style
-sns.set(style="whitegrid")
-
-df_melted_all = df_melted.copy()
-for ct_name, df_melted in df_melted_all.groupby('Cell type'):
-    # Create the line plot
-    _color = sns.color_palette()[df['cell_type'].tolist().index(ct_name)]
-    plt.figure(figsize=(15, 4))
-    sns.lineplot(
-        data=df_melted,
-        x='cluster_count',
-        y='jaccard_value',
-        color=_color,
-        style='Method',
-        style_order=['DRVI', 'scVI'],
-        # marker='o',
-    )
-    
-    # Customize x-axis to display both resolution and cluster count
-    xticks = []
-    xlabels = []
-    for method_name in ['scVI', 'DRVI']:
-        xticks = xticks + [cluster_counts[method_name][key] for key in cluster_counts[method_name] if (float(key.split("leiden_")[1]) in resolutions_to_plot) and (cluster_counts[method_name][key] <= max_x)]
-        for key in cluster_counts[method_name]:
-            if key.startswith("leiden_") and (float(key.split("leiden_")[1]) in resolutions_to_plot) and (cluster_counts[method_name][key] <= max_x):
-                res = key.split("_")[1]
-                # label = f'{method_name} / resolution = {res} ({cluster_counts[method_name][key]} clusters)' 
-                label = f'' 
-                xlabels.append(label)
-    plt.xticks(ticks=xticks, labels=xlabels, rotation=90)
-    
-    # Set plot titles and labels
-    plt.title('Jaccard index values between rare cell-types and clusters')
-    plt.xlabel('\n\n\nNumber of clusters')
-    plt.ylabel('Jaccard index')
-    # plt.xlim((0, ))
-    
-    # Move the legend to the right
-    plt.legend(title='Method', bbox_to_anchor=(1.01, 0.35), loc='upper left')
-    
-    # Add dashed horizontal lines for fixed Jaccard values
-    cell_type, fixed_value = ct_name, drvi_threshold_jaccard[ct_name]
-    plt.axhline(
-        y=fixed_value,
-        color='k',  # Match the color with the lines
-        # linestyle='dashdot',
-        linestyle='solid',
-        label=f'{cell_type} (fixed)',
-        alpha=0.8
-    )
-    # Add text next to the line
-    plt.text(
-        x=max_x + 5,  # Position slightly to the right of the last x tick
-        y=fixed_value,
-        s=f'DRVI - {cell_type}\n(no clustering)',
-        color='k',
-        va='center'
-    )
-    
-    # Add DRVI number of DRs to consider
-    x_drvi_n_entity = np.logical_not(embed_drvi.var['vanished']).sum()
-    plt.axvline(
-        x=x_drvi_n_entity,
-        color='k',
-        # linestyle='dashdot',
-        linestyle='solid',
-        alpha=1.0
-    )
-    plt.text(
-        x=x_drvi_n_entity + 1,
-        y=(
-            drvi_threshold_jaccard[ct_name] - df_melted['jaccard_value'].max() * 0.05
-            if ct_name != 'AT0' else
-            drvi_threshold_jaccard[ct_name] + df_melted['jaccard_value'].max() * 0.18
-        ),
-        s=f'Number of dimensions to check\nin DRVI (no clustering): {x_drvi_n_entity}',
-        color='k',
-        ha='left',
-        va='top',
-        # rotation=90,
-    )
-    plt.scatter(x_drvi_n_entity, drvi_threshold_jaccard[ct_name], s=180, c='k', marker='*', zorder=10)
-
-    plt.text(
-        x=-0.2,
-        y=0.9,
-        s=f'Identification of\n{cell_type}',
-        color='k',
-        ha='left',
-        transform=plt.gca().transAxes,
-    )
-    base_y = -0.06 * df_melted['jaccard_value'].max()
-    offset = -0.06 * df_melted['jaccard_value'].max()
-    plt.text(x=-50, y=base_y + 0 * offset, s=f'Number of clusters scVI', color='k', ha='left', va='top',)
-    plt.text(x=-50, y=base_y + 1 * offset, s=f'Leiden resolution scVI', color='k', ha='left', va='top',)
-    plt.text(x=-50, y=base_y + 3 * offset, s=f'Number of clusters DRVI', color='k', ha='left', va='top',)
-    plt.text(x=-50, y=base_y + 4 * offset, s=f'Leiden resolution DRVI', color='k', ha='left', va='top',)
-    for method_name in ['scVI', 'DRVI']:
-        for key in cluster_counts[method_name]:
-            if key.startswith("leiden_") and (float(key.split("leiden_")[1]) in resolutions_to_plot) and (cluster_counts[method_name][key] <= max_x):
-                res = key.split("_")[1]
-                _base_y = base_y if method_name == 'scVI' else base_y + 3 * offset
-                _x = cluster_counts[method_name][key]
-                plt.text(x=_x, y=_base_y + 0 * offset, s=f'{_x}', color='k', ha='center', va='top',)
-                plt.text(x=_x, y=_base_y + 1 * offset, s=f'{res}', color='k', ha='center', va='top',)
-            
-    plt.gca().yaxis.grid(False)
-    plt.tight_layout()
-    plt.savefig(output_dir / f'drvi_scvi_vs_clustering_of_drvi_rare_jaccard_{ct_name}.pdf', bbox_inches='tight', dpi=300)
-    plt.show()
-# -
-
-
-
-
-
-
-
-
-
-
 
 # # Remove confounding dim
 
@@ -1344,7 +853,7 @@ shutil.move(output_dir / 'scib_results.svg',
 
 embed = embeds['DRVI']
 model = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
-drvi.utils.tl.set_latent_dimension_stats(model, embed)
+drvi.utils.tl.set_latent_dimension_stats(model, embed, vanished_threshold=1.0)
 
 # DR 29 is stress response to dissociation
 

@@ -240,7 +240,7 @@ plot_df = pd.DataFrame(
 plot_df.T
 
 metric = 'n_non_vanished'
-plt = plot_based_on_n_latent(plot_df.copy(), metric, 'Number of \nnon-valished factors')
+plt = plot_based_on_n_latent(plot_df.copy(), metric, 'Number of \nnon-vanished factors')
 plt.savefig(proj_dir / 'plots' / 'zebrafish_ablation_hvg' / f'{metric}_vs_n_latent.pdf', bbox_inches='tight')
 plt.show()
 

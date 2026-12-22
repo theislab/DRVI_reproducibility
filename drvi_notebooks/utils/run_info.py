@@ -7,7 +7,7 @@ from pathlib import Path
 
 import scanpy as sc
 
-from drvi_notebooks.utils.data.data_configs import get_data_info
+from drvi_notebooks.utils.data import get_data_info
 
 logs_dir = Path('~/workspace/train_logs').expanduser()
 
@@ -121,6 +121,28 @@ norman_hvg_info = RunInfo(
         'DRVI-CVAE': logs_dir / 'models' / 'drvi_20241018-134008-415049',
         'LIGER': logs_dir / 'models' / 'ruby-universe-13',
         'scETM': logs_dir / 'models' / 'dulcet-serenity-11',
+    }
+)
+
+
+# CRISPR screen with the revised benchmark setting (K = 256, every method in W&B DRVI_runs__DRVI_5.0 / DRVI_runs__DRVI_baselines_2.0)
+_norman_k256_dir = logs_dir / 'DRVI_runs__DRVI_5.0' / 'norman_hvg' / 'runs'
+_norman_k256_baseline_dir = logs_dir / 'DRVI_runs__DRVI_baselines_2.0' / 'norman_hvg' / 'runs'
+norman_hvg_k256_info = RunInfo(
+    run_dirs={
+        'DRVI': _norman_k256_dir / 'drvi_20261010-072546-237205',
+        'DRVI-AP': _norman_k256_dir / 'drvi_20261010-071740-643578',
+        'CVAE': _norman_k256_dir / 'drvi_20261010-062157-963558',
+        'scVI': _norman_k256_dir / 'scvi_20261010-073703-306515',
+        'scVI-PCA': _norman_k256_dir / 'scvi-pca_20261010-085357-433645',
+        'scVI-ICA': _norman_k256_dir / 'scvi-ica_20261010-083405-021720',
+        'PCA': _norman_k256_baseline_dir / 'pca_20261009-205153-147056',
+        'ICA': _norman_k256_baseline_dir / 'ica_20261009-202906-732306',
+        'MOFA': _norman_k256_baseline_dir / 'mofa_20261010-130707-980110',
+        'LIGER': _norman_k256_baseline_dir / 'liger_20261009-203547-927905',
+        'scETM': _norman_k256_baseline_dir / 'scetm_20261010-125602-204250',
+        'B-TCVAE': _norman_k256_baseline_dir / 'btcvae_20261010-131137-943773',
+        'MICHIGAN': _norman_k256_baseline_dir / 'michigan_20261010-155123-526592',
     }
 )
 

@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.18.1
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: python_apptainer
 #     language: python
@@ -45,7 +45,8 @@ from sklearn.feature_selection import mutual_info_regression
 from scipy import stats
 
 import drvi
-from drvi_notebooks.utils.data.data_configs import get_data_info
+from drvi_notebooks.utils.data import get_data_info
+from drvi_notebooks.utils.plotting import plot_latent_dims_in_umap
 from drvi_notebooks.utils.run_info import get_run_info_for_dataset
 from drvi_notebooks.utils.method_info import pretify_method_name
 # +
@@ -259,7 +260,7 @@ embed = embeds['DRVI']
 model = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
 adata.obsm['X_umap_drvi'] = embed[adata.obs.index].obsm['X_umap']
 
-drvi.utils.tl.set_latent_dimension_stats(model, embed)
+drvi.utils.tl.set_latent_dimension_stats(model, embed, vanished_threshold=1.0)
 drvi.utils.pl.plot_latent_dimension_stats(embed, ncols=2)
 
 filename = RUNS_TO_LOAD['DRVI'] / "traverse_adata.h5ad"
@@ -271,11 +272,20 @@ else:
     traverse_adata = sc.read(filename)
 traverse_adata
 
+# Keep the DR numbering of the paper, stored with the cached traverse_adata.
+# Recomputing the latent stats above renumbers near-tied factors, so "DR n" would point to another factor than in the paper.
+paper_dims = traverse_adata.obs.drop_duplicates('dim_id').set_index('dim_id').sort_index()
+assert (paper_dims.index.to_numpy() == np.arange(embed.n_vars)).all()
+renumbered = embed.var['title'].to_numpy() != paper_dims['title'].to_numpy()
+print('factors renumbered by the recomputation:', dict(zip(paper_dims['title'][renumbered], embed.var['title'][renumbered])))
+embed.var['title'] = paper_dims['title'].to_numpy()
+embed.var['order'] = paper_dims['order'].to_numpy()
+
 
 
 drvi.utils.pl.plot_latent_dims_in_heatmap(embed, "clusters_fine", title_col="title", sort_by_categorical=True)
 
-drvi.utils.pl.plot_latent_dims_in_umap(embed, directional=False)
+plot_latent_dims_in_umap(embed, directional=False)
 
 drvi.utils.pl.show_top_differential_vars(traverse_adata, key="combined_score", score_threshold=0.0)
 
@@ -289,7 +299,7 @@ relevant_dims = [
 ]
 for dims, title in relevant_dims:
     print(title)
-    fig = drvi.utils.pl.plot_latent_dims_in_umap(embed, directional=True, ncols=4, show=False, wspace=0.1, hspace=0.25, color_bar_rescale_ratio=0.95,
+    fig = plot_latent_dims_in_umap(embed, directional=True, ncols=4, show=False, wspace=0.1, hspace=0.25, color_bar_rescale_ratio=0.95,
                                                  dim_subset=dims)
     plt.show()
     
@@ -335,7 +345,7 @@ relevant_dims = [
 for dims, genes, title in relevant_dims:
     print(title)
     #############
-    fig = drvi.utils.pl.plot_latent_dims_in_umap(embed, directional=True, ncols=4, show=False, wspace=0.1, hspace=0.25, color_bar_rescale_ratio=0.95,
+    fig = plot_latent_dims_in_umap(embed, directional=True, ncols=4, show=False, wspace=0.1, hspace=0.25, color_bar_rescale_ratio=0.95,
                                                  dim_subset=dims)
     fig.savefig(dir_name / f'drvi_interesting_latents_for_{title}_on_umap.pdf', bbox_inches='tight', dpi=200)
     plt.show()
@@ -595,6 +605,6 @@ for i, method_name in enumerate(methods_to_plot):
     embed.var['min'] = embed.X.min(axis=0)
     embed.var['max'] = embed.X.max(axis=0)
     embed.var['vanished'] = False
-    drvi.utils.plotting.plot_latent_dims_in_umap(embed)
+    plot_latent_dims_in_umap(embed)
 
 

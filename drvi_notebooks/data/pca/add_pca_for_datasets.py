@@ -37,6 +37,7 @@ from drvi_notebooks.utils.data import data_registry
 dataset_keys = [
     "atac_nips21",
     "immune_hvg",
+    "immune_all",
     "pancreas_scvelo",
     "retina_organoid_hvg",
     "hlca",

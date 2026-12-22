@@ -161,3 +161,31 @@ def scatter_plot_per_latent(embed, plot_key, plot_columns, xy_limit=5, max_cells
                 ax.set_ylim(-xy_limit, xy_limit)
             ax.set_title("")
         yield plt
+
+def symmetric_vmax(values, min_range=1.):
+    """Upper bound of a color scale symmetric around zero: max(|values|, min_range)."""
+    return max(float(np.nanmax(np.abs(np.asarray(values, dtype=float)))), min_range)
+
+
+def symmetric_vmin(values, min_range=1.):
+    """Lower bound of a color scale symmetric around zero: -max(|values|, min_range)."""
+    return -symmetric_vmax(values, min_range)
+
+
+def symmetric_vlim(values, min_range=1.):
+    """(vmin, vmax) of a single linear color scale, symmetric around zero."""
+    return symmetric_vmin(values, min_range), symmetric_vmax(values, min_range)
+
+
+def plot_latent_dims_in_umap(embed, **kwargs):
+    """`drvi.utils.pl.plot_latent_dims_in_umap` with a single linear color scale symmetric around zero.
+
+    The drvi default (vcenter=0) maps [vmin, 0] and [0, vmax] to the two halves of the colormap, so the
+    color gradient and the colorbar are not proportional to the values when the range is not symmetric.
+    Here, a dimension (or direction) with values in [a, b] is shown with a linear scale on [-m, m],
+    with m = max(|a|, |b|, 1).
+    """
+    import drvi
+
+    kwargs = {**dict(vmin=symmetric_vmin, vmax=symmetric_vmax, vcenter=None), **kwargs}
+    return drvi.utils.pl.plot_latent_dims_in_umap(embed, **kwargs)

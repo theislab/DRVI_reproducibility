@@ -185,7 +185,7 @@ embed_new_filename = run_paths['DRVI'] / 'latent_v2_5.h5ad'
 
 if not embed_new_filename.exists():
     embed_drvi.var['title_prev'] = embed_drvi.var['title']
-    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=0.5)
+    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=1.0)
     
     print(np.all(embed_drvi.var['title'] == embed_drvi.var['title_prev']))  # Good. no change of DR orders
     
@@ -721,6 +721,7 @@ fig = plot_best_dims_interpretability(
         }
     )
 
+fig.savefig(output_dir / "interpretability_comparison_mig_dc.pdf", bbox_inches='tight', dpi=300)
 fig.savefig(output_dir / "interpretability_comparison_mig_dc.png", bbox_inches='tight', dpi=300)
 
 # %%
@@ -777,27 +778,19 @@ for raw_method_name, embed in sorted_embeds:
     embed.obs['CXCL10'] = adata[embed.obs.index][:, ['ENSG00000169245']].X.toarray().flatten()
     embed.obs['CXCL11'] = adata[embed.obs.index][:, ['ENSG00000169248']].X.toarray().flatten()
     
-    # Run Benchmark against IFN active
-    bench = DiscreteDisentanglementBenchmark(
-        embed.X, discrete_target=embed.obs['CXCR3-binding active'], one_hot_target=None,
-        dim_titles=embed.var['title']
-    )
-    bench.evaluate()
-    scores = bench.get_results_details()['SMI'][True].sort_values(ascending=False)
-    
-    # Save results
-    best_dim = scores.index[0]
-    most_relevant_dim_cxcr3[raw_method_name] = best_dim
-    # smi_scores_cxcr3[raw_method_name] = scores[0]
-    
-    # Find continious score
+    # Factor with the highest SMI against the target of the row (the program score in 10 bins)
     embed_df = embed.copy()
     embed_df.var.set_index('title', inplace=True)
     embed_df = embed_df.to_df()
     embed_df = pd.concat([embed_df, embed.obs], axis=1)
-    smi_scores_cxcr3[raw_method_name] = calc_normalized_mi(embed_df[best_dim], embed_df['CXCR3-binding'])
-    
-    print(best_dim, scores[0], smi_scores_cxcr3[raw_method_name])
+    candidates = embed.var['title']
+    if raw_method_name == 'DRVI':   # vanished factors (max |z| < 1) are not interpreted
+        candidates = candidates[np.asarray(abs(embed.X).max(axis=0).todense() if hasattr(embed.X, 'todense') else np.abs(embed.X).max(axis=0)).ravel() >= 1]
+    smi_all = pd.Series({d: calc_normalized_mi(embed_df[d], embed_df['CXCR3-binding']) for d in candidates})
+    best_dim = smi_all.idxmax()
+    most_relevant_dim_cxcr3[raw_method_name] = best_dim
+    smi_scores_cxcr3[raw_method_name] = smi_all[best_dim]
+    print(best_dim, smi_scores_cxcr3[raw_method_name])
 
 
 # %%
@@ -887,27 +880,19 @@ for raw_method_name, embed in sorted_embeds:
     embed.obs['Responsing to metal'] = adata.obs['Responsing to metal']
     embed.obs['MT1X'] = adata[embed.obs.index][:, ['ENSG00000187193']].X.toarray().flatten()
     
-    # Run Benchmark against IFN active
-    bench = DiscreteDisentanglementBenchmark(
-        embed.X, discrete_target=embed.obs['Responsing to metal'], one_hot_target=None,
-        dim_titles=embed.var['title']
-    )
-    bench.evaluate()
-    scores = bench.get_results_details()['SMI'][True].sort_values(ascending=False)
-    
-    # Save results
-    best_dim = scores.index[0]
-    most_relevant_dim_mtx[raw_method_name] = best_dim
-    # smi_scores_mtx[raw_method_name] = scores[0]
-    # Find continious score
+    # Factor with the highest SMI against the target of the row (the program score in 10 bins)
     embed_df = embed.copy()
     embed_df.var.set_index('title', inplace=True)
     embed_df = embed_df.to_df()
     embed_df = pd.concat([embed_df, embed.obs], axis=1)
-    smi_scores_mtx[raw_method_name] = calc_normalized_mi(embed_df[best_dim], embed_df['Response to metal'])
-    
-    
-    print(best_dim, scores[0], smi_scores_mtx[raw_method_name])
+    candidates = embed.var['title']
+    if raw_method_name == 'DRVI':   # vanished factors (max |z| < 1) are not interpreted
+        candidates = candidates[np.asarray(abs(embed.X).max(axis=0).todense() if hasattr(embed.X, 'todense') else np.abs(embed.X).max(axis=0)).ravel() >= 1]
+    smi_all = pd.Series({d: calc_normalized_mi(embed_df[d], embed_df['Response to metal']) for d in candidates})
+    best_dim = smi_all.idxmax()
+    most_relevant_dim_mtx[raw_method_name] = best_dim
+    smi_scores_mtx[raw_method_name] = smi_all[best_dim]
+    print(best_dim, smi_scores_mtx[raw_method_name])
 
 
 # %%

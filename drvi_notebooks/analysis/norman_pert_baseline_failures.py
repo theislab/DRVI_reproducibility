@@ -1,38 +1,36 @@
 # ---
 # jupyter:
 #   jupytext:
-#     formats: ipynb,py:percent
+#     formats: ipynb,py:light
 #     text_representation:
 #       extension: .py
-#       format_name: percent
-#       format_version: '1.3'
-#       jupytext_version: 1.18.1
+#       format_name: light
+#       format_version: '1.5'
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: python_apptainer
 #     language: python
 #     name: python_apptainer
 # ---
 
-# %% [markdown]
 # # Imports
 
-# %%
 # %load_ext autoreload
 # %autoreload 2
 
-# %%
+# +
 import os
 
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 import seaborn as sns
+# -
 
-# %%
 import warnings
 # warnings.filterwarnings(action='once')
 warnings.filterwarnings('ignore')
 
-# %%
+# +
 import os
 import shutil
 import pickle
@@ -53,32 +51,27 @@ from drvi_notebooks.utils.misc import get_runs_by_model_tags
 from sklearn.metrics import mutual_info_score
 
 import wandb
-# %%
+# -
 sc.set_figure_params(vector_friendly=True, dpi_save=300, figsize=(6,6))
 
-# %%
 
 
-# %% [markdown]
+
 # # Config
 
-# %%
 cwd = os.getcwd()
 
-# %%
 logs_dir = Path(os.path.expanduser('~/workspace/train_logs'))
 logs_dir
 
-# %%
 proj_dir = Path(cwd).parent.parent
 proj_dir
 
-# %%
-output_dir = proj_dir / 'plots' / 'norman_baseline_failures'
+output_dir = proj_dir / 'plots' / 'norman_baseline_failures_k256'
 output_dir.mkdir(parents=True, exist_ok=True)
 output_dir
 
-# %%
+# +
 run_name = 'norman_hvg'
 run_version = '4.3'
 run_path = os.path.expanduser('~/workspace/train_logs/models')
@@ -93,12 +86,11 @@ cell_type_key = data_info['cell_type_key']
 control_treatment_key = data_info['control_treatment_key']
 condition_key = data_info['condition_key']
 split_key = data_info['split_key']
-# %%
+# -
 import mplscience
 mplscience.available_styles()
 mplscience.set_style()
 
-# %%
 cat_10_pallete = sc.plotting.palettes.vega_10_scanpy
 cat_10_pallete_without_grey = [c for c in cat_10_pallete if c != '#7f7f7f']
 cat_20_pallete = sc.plotting.palettes.vega_20_scanpy
@@ -108,10 +100,8 @@ wong_pallete = [
 cat_100_pallete = sc.plotting.palettes.godsnot_102
 
 
-# %% [markdown]
 # ## Utils
 
-# %%
 def trim_umap(embed, old_key='X_umap', new_key='X_umap', threshold=1e-5):
     x_min, x_max = np.quantile(embed.obsm[old_key][:, 0], (threshold, 1-threshold))
     x_min, x_max = float(x_min), float(x_max)
@@ -120,45 +110,17 @@ def trim_umap(embed, old_key='X_umap', new_key='X_umap', threshold=1e-5):
     embed.obsm[new_key] = np.vstack([embed.obsm[old_key][:, 0].clip(x_min, x_max), embed.obsm[old_key][:, 1].clip(y_min, y_max)]).T
 
 
-# %%
 
-# %% [markdown]
 # # Runs to load
 
-# %%
-api = wandb.Api()
+# Benchmark models of the CRISPR screen at K = 256 (seed 1; run_info `norman_hvg_k256`).
+methods_for_comparison = ['DRVI', 'PCA', 'ICA', 'LIGER', 'MOFA', 'scETM']
+run_paths = {k: v for k, v in get_run_info_for_dataset('norman_hvg_k256').run_dirs.items() if k in methods_for_comparison}
+run_paths
 
-# %%
-api.flush()
-RUNS_TO_LOAD = get_runs_by_model_tags(
-    api, 
-    ["DRVI_runs_norman_2019_hvg_drvi_4.3", "DRVI_runs__DRVI_5.0", "DRVI_runs__DRVI_baselines_2.0"],
-    {
-        'DRVI': 'norman_comparison_analysis__DRVI',
-        'PCA': 'norman_comparison_analysis__PCA',
-        'ICA': 'norman_comparison_analysis__ICA',
-        'LIGER': 'norman_comparison_analysis__LIGER',
-        'MOFA': 'norman_comparison_analysis__MOFA',
-        'scETM': 'norman_comparison_analysis__scETM',
-    },
-)
-
-
-RUNS_TO_LOAD
-
-# %%
-RUNS_TO_LOAD = {k:v[0] for k,v in RUNS_TO_LOAD.items()}
-RUNS_TO_LOAD
-
-# %%
-
-# %%
 embeds = {}
-run_paths = {}
 random_order = None
-for method_name, run in RUNS_TO_LOAD.items():
-    run_path = Path(run.config.get('output_dir', Path(f'~/workspace/train_logs/models/{run.name}').expanduser()))
-    run_paths[method_name] = run_path
+for method_name, run_path in run_paths.items():
     print(method_name)
     embed = sc.read(run_path / 'latent.h5ad')
     trim_umap(embed, threshold=1e-3)
@@ -167,24 +129,25 @@ for method_name, run in RUNS_TO_LOAD.items():
     embed = embed[random_order].copy()
     embeds[method_name] = embed
 
-# %%
 adata = sc.read(data_path)
 adata
 
-# %%
 plot_obs = np.random.permutation(adata.obs.index)[:10000]
 
-# %%
 
-# %%
+
+# +
 embed_drvi = embeds['DRVI']
-model_drvi = drvi.model.DRVI.load(run_paths['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
+try:
+    model_drvi = drvi.model.DRVI.load(run_paths['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
+except Exception:
+    model_drvi = drvi.model.DRVI.load(run_paths['DRVI'] / 'model.pt', adata)
 
 
 embed_new_filename = run_paths['DRVI'] / 'latent_v2_5.h5ad'
 
 if not embed_new_filename.exists():
-    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=0.5)
+    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=1.0)
     
     model_drvi.calculate_interpretability_scores(embed_drvi, "OOD")
     model_drvi.calculate_interpretability_scores(embed_drvi, "IND")
@@ -193,19 +156,18 @@ if not embed_new_filename.exists():
 else:
     embeds['DRVI'] = embed_drvi = sc.read_h5ad(embed_new_filename)
 embed_drvi
-# %%
-
-# %%
-
-# %%
-
-# %%
+# -
 
 
-# %% [markdown]
+
+
+
+
+
+
+
 # # Interpretability comparison
 
-# %%
 def plot_interpretability_scores(interpertability_df, n_top_genes=10, score_threshold=0., dim_subset=None, ncols=4, show=True):
     plot_info = [
         (k, v)
@@ -235,9 +197,7 @@ def plot_interpretability_scores(interpertability_df, n_top_genes=10, score_thre
         return fig
 
 
-# %%
 
-# %%
 int_dfs = {}
 for method_name, embed in embeds.items():
     if method_name == 'DRVI':
@@ -251,11 +211,10 @@ for method_name, embed in embeds.items():
         int_dfs[method_name] = int_df
 
 
-# %%
 
-# %%
 
-# %%
+
+
 for method_name, embed in embeds.items():
     print(f"######## {method_name} ########")
     print("\n".join(["################################################"]*5))
@@ -263,17 +222,15 @@ for method_name, embed in embeds.items():
     plot_interpretability_scores(int_df)
 
 
-# %%
 
-# %%
 
-# %%
 
-# %%
 
-# %%
 
-# %%
+
+
+
+
 def plot_best_dims_interpretability(
     interpretability_dfs, 
     most_relevant_dim, 
@@ -384,7 +341,6 @@ def plot_best_dims_interpretability(
         return fig
 
 
-# %%
 def plot_benchmark_scatter(
     sorted_embeds, 
     most_relevant_dim, 
@@ -504,7 +460,6 @@ def plot_benchmark_scatter(
                 handle.set_alpha(1.0)              
 
 
-# %%
 def calc_normalized_mi(a, b, n_bins=10):
     # Bin both vectors (labels=False returns integer bin indices)
     a_binned = pd.cut(a, bins=n_bins, labels=False)
@@ -523,28 +478,23 @@ def calc_normalized_mi(a, b, n_bins=10):
     return mi / h_b
 
 
-# %%
 
-# %% [markdown]
 # ## Hemogllobin expression
 
-# %%
 hemoglobin_genes = [ "HBA1", "HBA2", "HBB", "HBD", "HBG1", "HBG2", "HBE1", "HBZ", "HBQ1", "HBM"]
 adata.var.loc[hemoglobin_genes]
 
-# %%
 sc.tl.score_genes(adata, hemoglobin_genes, score_name='Hemoglobin expression')
 adata.obs['Hemoglobin expression'] = adata.obs['Hemoglobin expression'] - adata.obs['Hemoglobin expression'].min()
 adata.obs['Hemoglobin expression'] = adata.obs['Hemoglobin expression'] / adata.obs['Hemoglobin expression'].max()
 adata.obs['Hemoglobin active'] = adata.obs['Hemoglobin expression'] > 0.5
 adata.obs['Hemoglobin active'] = adata.obs['Hemoglobin active'].astype('category')
 
-# %%
 adata.obsm['X_umap_tmp'] = embeds['DRVI'][adata.obs.index].obsm['X_umap']
 sc.pl.embedding(adata, "X_umap_tmp", color=['Hemoglobin active', 'Hemoglobin expression'] + hemoglobin_genes, ncols=3)
 
 
-# %%
+# +
 # Create a mapping for sorting based on the prettified names
 def get_order_index(raw_name):
     pretty = pretify_method_name(raw_name)
@@ -568,32 +518,23 @@ for raw_method_name, embed in sorted_embeds:
     embed.obs['Hemoglobin active'] = adata.obs['Hemoglobin active']
     embed.obs['HBA1'] = adata[embed.obs.index][:, ['HBA1']].X.toarray().flatten()
     
-    # Run Benchmark against IFN active
-    bench = DiscreteDisentanglementBenchmark(
-        embed.X, discrete_target=embed.obs['Hemoglobin active'], one_hot_target=None,
-        dim_titles=embed.var['title']
-    )
-    bench.evaluate()
-    scores = bench.get_results_details()['SMI'][True].sort_values(ascending=False)
-    
-    # Save results
-    best_dim = scores.index[0]
-    most_relevant_dim_hbb[raw_method_name] = best_dim
-    # smi_scores_hbb[raw_method_name] = scores[0]
-
-    # Find continious score
+    # Factor with the highest SMI against the target of the row (the hemoglobin score in 10 bins)
     embed_df = embed.copy()
     embed_df.var.set_index('title', inplace=True)
     embed_df = embed_df.to_df()
     embed_df = pd.concat([embed_df, embed.obs], axis=1)
-    smi_scores_hbb[raw_method_name] = calc_normalized_mi(embed_df[best_dim], embed_df['Hemoglobin expression'])
-    
-    
-    print(best_dim, scores[0], smi_scores_hbb[raw_method_name])
+    candidates = embed.var['title']
+    if raw_method_name == 'DRVI':   # vanished factors (max |z| < 1) are not interpreted
+        candidates = candidates[np.asarray(abs(embed.X).max(axis=0).todense() if hasattr(embed.X, 'todense') else np.abs(embed.X).max(axis=0)).ravel() >= 1]
+    smi_all = pd.Series({d: calc_normalized_mi(embed_df[d], embed_df['Hemoglobin expression']) for d in candidates})
+    best_dim = smi_all.idxmax()
+    most_relevant_dim_hbb[raw_method_name] = best_dim
+    smi_scores_hbb[raw_method_name] = smi_all[best_dim]
+    print(best_dim, smi_scores_hbb[raw_method_name])
+# -
 
-# %%
 
-# %%
+
 plot_benchmark_scatter(
     sorted_embeds=sorted_embeds,
     most_relevant_dim=most_relevant_dim_hbb,
@@ -610,28 +551,34 @@ plot_benchmark_scatter(
 plt.savefig(output_dir / "combined_hemoglobin_scatter.pdf", format='pdf', bbox_inches='tight', dpi=300)
 plt.show()
 
-# %%
+# +
+# direction of each best dimension along which hemoglobin increases (sign of its correlation with the hemoglobin score);
+# DRVI and the signed linear models (ICA, PCA, MOFA) are read in that direction, LIGER and scETM are non-negative
+hbb_direction = {}
+for raw_method_name, embed in sorted_embeds:
+    x = embed[:, embed.var['title'] == most_relevant_dim_hbb[raw_method_name]].X
+    x = np.asarray(x.toarray() if hasattr(x, 'toarray') else x).ravel()
+    hbb_direction[raw_method_name] = '+' if np.corrcoef(x, embed.obs['Hemoglobin expression'].values)[0, 1] >= 0 else '-'
+print(hbb_direction)
+
 fig = plot_best_dims_interpretability(
         interpretability_dfs=int_dfs,
         most_relevant_dim=most_relevant_dim_hbb,
         figsize_multiplier=(2.5, 2.8),
         n_top_genes=10,
         show=False,  # Changed to False so it returns the figure
-        drvi_direction='+',
-        model_directions={
-            'ICA': '+',
-            'PCA': '+',
-            'MOFA': '+',
-        }
+        drvi_direction=hbb_direction['DRVI'],
+        model_directions={m: hbb_direction[m] for m in ['ICA', 'PCA', 'MOFA']},
     )
 
 fig.savefig(output_dir / "interpretability_comparison_hemoglobin.pdf", bbox_inches='tight', dpi=300)
+# -
 
-# %%
 
-# %%
 
-# %%
+
+
+# +
 n_methods = len(sorted_embeds)
 # Dynamically scale height based on number of methods. sharey=False gives independent y-axes.
 fig, axes = plt.subplots(1, n_methods, figsize=(3.5 * n_methods, 4), sharey=True)
@@ -680,7 +627,8 @@ for i, (raw_method_name, embed) in enumerate(sorted_embeds):
 plt.tight_layout()
 plt.savefig(output_dir / 'combined_nonadditive_progs_example.pdf', dpi=300, bbox_inches='tight')
 plt.show()
+# -
 
-# %%
 
-# %%
+
+

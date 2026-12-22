@@ -36,12 +36,17 @@ from plottable.plots import bar
 
 from drvi_notebooks.utils.data import data_registry
 from drvi_notebooks.utils.method_info import pretify_method_name, methods_general_order
+from drvi_notebooks.utils.metrics import load_similarity_matrix, smi_cutoff_metrics, latent_matching_details
 
 # %% [markdown]
 # # Configuration
 
 # %%
 SHOW_FIGS = False
+
+OUTPUT_ROOT = "/lustre/groups/ml01/code/amirali.moinfar/projects/drvi_reproducibility_public/plots/evaluationv2"
+# Names of the settings to run (None: all settings), e.g. SETTINGS_TO_RUN=hvg,cth
+SETTINGS_TO_RUN = os.environ['SETTINGS_TO_RUN'].split(',') if os.environ.get('SETTINGS_TO_RUN') else None
 
 PROJECTS = [
     "moinfar_proj/DRVI_runs__DRVI_5.0",
@@ -74,9 +79,14 @@ SETTINGS = [
             'pbmc_covid_hvg'
         ],
         'PARAMS_TO_INCLUDE': {
-            'config.params.n_latent': [32, 64],
+            'config.params.n_latent': [32, 64, 256],
         },
         'PARAMS_TO_EXCLUDE': {},
+        # K fixed a priori per dataset (Immune, pancreas 32; HLCA, PBMC COVID 64; Daniocell, CRISPR screen 256)
+        'DATASET_K': {'pancreas_scvelo': 32, 'immune_hvg': 32, 'hlca_sample': 64, 'pbmc_covid_hvg': 64, 'zebrafish_hvg': 256, 'norman_hvg': 256},
+        # Encoder architecture of DRVI / CVAE / scVI runs
+        'ENCODER_DIMS': {'zebrafish_hvg': '256,256', 'norman_hvg': '512,512,512'},
+        'NO_PCA_IMPUTATION': True,
         'PLOT_METHODS_TO_EXCLUDE': ['CVAE', 'B-TCVAE', 'MICHIGAN'],
         'SCIB_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA', 'B-TCVAE', 'MICHIGAN'],
         'SCATTER_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA', 'DRVI-AP', 'B-TCVAE', 'MICHIGAN'],
@@ -93,13 +103,34 @@ SETTINGS = [
             'pbmc_covid_hvg'
         ],
         'PARAMS_TO_INCLUDE': {
-            'config.params.n_latent': [32, 64],
+            'config.params.n_latent': [32, 64, 256],
+        },
+        'PARAMS_TO_EXCLUDE': {},
+        # K fixed a priori per dataset (Immune, pancreas 32; HLCA, PBMC COVID 64; Daniocell, CRISPR screen 256)
+        'DATASET_K': {'pancreas_scvelo': 32, 'immune_hvg': 32, 'hlca_sample': 64, 'pbmc_covid_hvg': 64, 'zebrafish_hvg': 256, 'norman_hvg': 256},
+        # Encoder architecture of DRVI / CVAE / scVI runs
+        'ENCODER_DIMS': {'zebrafish_hvg': '256,256', 'norman_hvg': '512,512,512'},
+        'NO_PCA_IMPUTATION': True,
+        'PLOT_METHODS_TO_EXCLUDE': ['CVAE'],
+        'SCIB_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA'],
+        'SCATTER_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA', 'DRVI-AP'],
+        'n_cols': 7
+    },
+    {
+        # Latent size 64 for Daniocell and CRISPR screen (published benchmark), used for the latent-size comparison
+        'name': 'hvg_64',
+        'DATASETS_TO_KEEP': [
+            'zebrafish_hvg',
+            'norman_hvg',
+        ],
+        'PARAMS_TO_INCLUDE': {
+            'config.params.n_latent': [64],
         },
         'PARAMS_TO_EXCLUDE': {},
         'PLOT_METHODS_TO_EXCLUDE': ['CVAE'],
         'SCIB_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA'],
         'SCATTER_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA', 'DRVI-AP'],
-        'n_cols': 7
+        'n_cols': 3
     },
     {
         'name': 'hvg_128',
@@ -119,6 +150,24 @@ SETTINGS = [
         'SCIB_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA'],
         'SCATTER_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA', 'DRVI-AP', 'B-TCVAE', 'MICHIGAN'],
         'n_cols': 7
+    },
+    {
+        # Latent size larger than the number of proxies (156 Daniocell identities, 237 perturbations)
+        'name': 'hvg_256',
+        'DATASETS_TO_KEEP': [
+            'zebrafish_hvg',
+            'norman_hvg',
+        ],
+        'PARAMS_TO_INCLUDE': {
+            'config.params.n_latent': [256],
+        },
+        'PARAMS_TO_EXCLUDE': {},
+        # Encoder architecture of DRVI / CVAE / scVI runs: same as the main benchmark (K=64)
+        'ENCODER_DIMS': {'zebrafish_hvg': '256,256', 'norman_hvg': '512,512,512'},
+        'PLOT_METHODS_TO_EXCLUDE': ['CVAE'],
+        'SCIB_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA'],
+        'SCATTER_METHODS_TO_EXCLUDE': ['scVI-PCA', 'scVI-ICA', 'DRVI-AP'],
+        'n_cols': 3
     },
     {
         'name': 'cth',
@@ -199,6 +248,14 @@ TAGS_TO_EXCLUDE = ['ignore']
 DISENTANGLEMENT_METRICS = ['LMS-SMI', 'LMS-SPN', 'LMS-BMMI', 'MSGS-SMI', 'MSAS-SMI', 'MSAS-BMMI', 'MSGS-SPN', 'MSAS-SPN', 'MSGS-BMMI']
 DISENTANGLEMENT_METRICS = ['LMS-SMI', 'LMS-SPN', 'MSGS-SMI', 'MSAS-SMI', 'MSGS-SPN', 'MSAS-SPN']
 # DISENTANGLEMENT_METRICS = ['LMS-SMI']
+# Metrics with SMI-tau (SMI values below a cutoff tau set to zero, so proxies may remain unmatched), computed from the SMI matrix saved by each run.
+# Column names use "-t<tau>", e.g. LMS-SMI-t0.5 (LMS-SMI-0.5 in the paper).
+SMI_CUTOFFS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+SMI_CUTOFF_METRICS = [f'{agg}-SMI-t{tau}' for agg in ['LMS', 'MSAS', 'MSGS'] for tau in SMI_CUTOFFS]
+# proxies matched by LMS-SMI-tau, proxies covered by at least one factor (MSAS-SMI-tau) and the distinct factors covering them
+SMI_CUTOFF_COUNTS = ['n_proxies'] + [f'{k}-SMI-t{tau}' for k in ['n_matched', 'n_covered', 'n_covering_dims'] for tau in SMI_CUTOFFS]
+# supplementary rows for the default cutoff 0.5
+SMI_T05_METRICS = ['LMS-SMI-t0.5', 'MSAS-SMI-t0.5', 'MSGS-SMI-t0.5']
 INTEGRATION_METRICS = ['scib_batch_correction', 'scib_bio_conservation', 'scib_total']
 # INTEGRATION_METRICS = ['scib_total']
 SIGNIFICANCE_METHODS_TO_EXCLUDE = ['DRVI-AP']
@@ -437,10 +494,12 @@ def run_analysis_for_setting(setting, api):
     DATASETS_TO_KEEP = setting['DATASETS_TO_KEEP']
     PARAMS_TO_INCLUDE = setting['PARAMS_TO_INCLUDE']
     PARAMS_TO_EXCLUDE = setting['PARAMS_TO_EXCLUDE']
-    
+    ENCODER_DIMS = setting.get('ENCODER_DIMS', {})
+    DATASET_K = setting.get('DATASET_K', {})
+
     print(f"{'='*50}\nProcessing setting: {setting_name}\n{'='*50}")
-    
-    out_dir = f"/lustre/groups/ml01/code/amirali.moinfar/projects/drvi_reproducibility_public/plots/evaluationv2/{setting_name}"
+
+    out_dir = f"{OUTPUT_ROOT}/{setting_name}"
     os.makedirs(out_dir, exist_ok=True)
     
     print("Fetching runs...")
@@ -480,7 +539,15 @@ def run_analysis_for_setting(setting, api):
             # Extract dataset
             dataset_key = params.get('data_keys', None)
             seed = params.get('model_seed', 0)
-                
+
+            # Dataset specific latent size
+            if dataset_key in DATASET_K and params.get('n_latent') != DATASET_K[dataset_key]:
+                continue
+
+            # Keep only the selected encoder architecture (DRVI / CVAE / scVI runs)
+            if dataset_key in ENCODER_DIMS and 'encoder_dims' in params and params['encoder_dims'] != ENCODER_DIMS[dataset_key]:
+                continue
+
             # Determine model name
             model_name = params.get('model', 'unknown')
             if model_name.lower() == 'drvi':
@@ -508,6 +575,7 @@ def run_analysis_for_setting(setting, api):
                 'Dataset_Key': dataset_key,
                 'Dataset': display_name,
                 'Seed': seed,
+                'run_id': run.id,
             }
             
             # Include all params
@@ -528,7 +596,15 @@ def run_analysis_for_setting(setting, api):
                 print(f"WARNING: Run {run.name} ({run.id}) is missing scib_total.")
             if 'LMS-SMI' not in run.summary:
                 print(f"WARNING: Run {run.name} ({run.id}) is missing LMS-SMI.")
-            
+
+            # Metrics with SMI-tau from the saved SMI matrix (latent dims x proxies)
+            row['output_dir'] = str(run.config.get('output_dir', ''))
+            smi_df = load_similarity_matrix(row['output_dir']) if row['output_dir'] else None
+            if smi_df is not None:
+                row.update(smi_cutoff_metrics(smi_df, taus=SMI_CUTOFFS, metric_name='SMI'))
+            else:
+                print(f"WARNING: Run {run.name} ({run.id}) has no saved SMI matrix.")
+
             data.append(row)
 
     runs_df = pd.DataFrame(data)
@@ -537,11 +613,19 @@ def run_analysis_for_setting(setting, api):
     # Save raw metrics for supplementary material
     if not runs_df.empty:
         metric_cols = [c for c in runs_df.columns if c in DISENTANGLEMENT_METRICS or c.startswith('scib_')]
+        metric_cols += [c for c in SMI_CUTOFF_METRICS + SMI_CUTOFF_COUNTS if c in runs_df.columns]
         out_cols = ['Dataset', 'Model', 'Seed'] + metric_cols
         runs_df_sorted = runs_df[out_cols].sort_values(by=['Dataset', 'Model', 'Seed'])
         runs_df_sorted_cleaned = strip_df_cells_for_csv(runs_df_sorted)
         runs_df_sorted_cleaned.to_csv(f"{out_dir}/all_metrics_raw.csv", index=False)
         print(f"Saved raw metrics to {out_dir}/all_metrics_raw.csv")
+
+    if not runs_df.empty and DATASET_K:
+        # Duplicated runs (same method, dataset, seed): keep the most recent run
+        dup = runs_df.duplicated(['Model', 'Dataset_Key', 'Seed'], keep=False)
+        if dup.any():
+            print(f"WARNING: duplicated runs (kept the last):\n{runs_df[dup][['Model', 'Dataset_Key', 'Seed', 'run_id']].to_string()}")
+            runs_df = runs_df.drop_duplicates(['Model', 'Dataset_Key', 'Seed'], keep='last').reset_index(drop=True)
 
     df = runs_df.copy()
     if not df.empty:
@@ -551,13 +635,14 @@ def run_analysis_for_setting(setting, api):
                 print(f"WARNING: Less than 3 runs for Model: '{model}' Dataset: '{dataset}'. Available seeds: {seeds.tolist()}")
 
         # Remove any param that is unique (constant across all runs)
-        core_cols = {'Model', 'Dataset_Key', 'Dataset', 'Seed'} | set(DISENTANGLEMENT_METRICS) | set(INTEGRATION_METRICS)
+        core_cols = {'Model', 'Dataset_Key', 'Dataset', 'Seed', 'output_dir', 'run_id'} | set(DISENTANGLEMENT_METRICS) | set(INTEGRATION_METRICS)
+        core_cols |= set(SMI_CUTOFF_METRICS) | set(SMI_CUTOFF_COUNTS)
         cols_to_drop = [c for c in df.columns if c not in core_cols and df[c].nunique(dropna=False) <= 1]
         df.drop(columns=cols_to_drop, inplace=True)
         print(f"Dropped {len(cols_to_drop)} constant columns.")
 
         # Calculate macro-average across datasets for each Model and Seed
-        numeric_cols = DISENTANGLEMENT_METRICS + INTEGRATION_METRICS
+        numeric_cols = DISENTANGLEMENT_METRICS + SMI_T05_METRICS + INTEGRATION_METRICS
         numeric_cols = [c for c in numeric_cols if c in df.columns]
         
         pca_means = df[df['Model'] == 'PCA'].groupby('Dataset', observed=True)[numeric_cols].mean() if 'PCA' in df['Model'].values else None
@@ -578,7 +663,10 @@ def run_analysis_for_setting(setting, api):
                     if mask.any():
                         seed_vals.append(df_m.loc[mask, numeric_cols].mean())
                     else:
-                        if pca_means is not None and ds in pca_means.index:
+                        if setting.get('NO_PCA_IMPUTATION', False):
+                            # a missing seed is filled with the method's own dataset mean (never with PCA values)
+                            seed_vals.append(ds_means.loc[ds])
+                        elif pca_means is not None and ds in pca_means.index:
                             seed_vals.append(pca_means.loc[ds])
                         else:
                             seed_vals.append(ds_means.loc[ds])
@@ -1081,12 +1169,12 @@ def get_clean_bounds(series, iqr_multiplier=1.5, buffer=0.02):
         return vals.min() - buffer
     return non_outliers.min() - buffer
 
-def plot_disentanglement_grid(data_df, dataset_name, out_path):
+def plot_disentanglement_grid(data_df, dataset_name, out_path, metrics=None):
     ds_df = data_df[data_df['Dataset'] == dataset_name].copy()
     if ds_df.empty:
         return
         
-    available_metrics = [m for m in DISENTANGLEMENT_METRICS if m in ds_df.columns]
+    available_metrics = [m for m in (metrics or DISENTANGLEMENT_METRICS) if m in ds_df.columns]
     if not available_metrics:
         return
         
@@ -1099,7 +1187,7 @@ def plot_disentanglement_grid(data_df, dataset_name, out_path):
         return
         
     melted['Aggregation'] = melted['Metric'].apply(lambda x: x.split('-')[0] if '-' in x else 'Unknown')
-    melted['Similarity'] = melted['Metric'].apply(lambda x: x.split('-')[1] if '-' in x else x)
+    melted['Similarity'] = melted['Metric'].apply(lambda x: '-'.join(x.split('-')[1:]) if '-' in x else x)
     
     if isinstance(ds_df['Model'].dtype, pd.CategoricalDtype):
         ordered_models = list(ds_df['Model'].cat.categories)
@@ -1115,8 +1203,7 @@ def plot_disentanglement_grid(data_df, dataset_name, out_path):
         agg_order = sorted(melted['Aggregation'].unique())
         
     sim_order = [s for s in ['SMI', 'SPN', 'BMMI'] if s in melted['Similarity'].unique()]
-    if not sim_order:
-        sim_order = sorted(melted['Similarity'].unique())
+    sim_order += sorted(s for s in melted['Similarity'].unique() if s not in sim_order)  # e.g. SMI-t0.5 as the last row
     
     g = sns.catplot(
         data=melted,
@@ -1185,7 +1272,7 @@ def plot_disentanglement_grid(data_df, dataset_name, out_path):
             ax.set_title("")
             
         if ax.get_subplotspec().is_first_col():
-            ax.set_ylabel(f"Similarity = {sim}", fontsize=14)
+            ax.set_ylabel(f"Similarity = {sim.replace('-t', '-')}", fontsize=14)  # e.g. SMI-t0.5 is shown as SMI-0.5
         else:
             ax.set_ylabel("")
             
@@ -1615,6 +1702,8 @@ api.flush()
 
 analysis_results = []
 for setting in SETTINGS:
+    if SETTINGS_TO_RUN is not None and setting['name'] not in SETTINGS_TO_RUN:
+        continue
     df, out_dir = run_analysis_for_setting(setting, api)
     analysis_results.append((setting, df, out_dir))
 
@@ -1751,6 +1840,113 @@ for setting, df, out_dir in analysis_results:
                     )
 
 # %% [markdown]
+# # Metrics with SMI-tau and per-proxy matching scores
+#
+# SMI values below a cutoff tau are set to zero before LMS, MSAS, and MSGS, so proxies without any factor of SMI >= tau remain unmatched. The per-run values (all_metrics_raw.csv) are used by analysis/lms_matched_unmatched.py. We also report the SMI of the matched factor for each proxy (standard LMS matching).
+
+# %%
+def get_per_proxy_scores(df):
+    per_proxy = []
+    for _, run_row in df[df['Dataset'] != 'Average'].dropna(subset=['output_dir']).iterrows():
+        smi_df = load_similarity_matrix(run_row['output_dir'])
+        if smi_df is None:
+            continue
+        details = latent_matching_details(smi_df)
+        details['Dataset'] = run_row['Dataset']
+        details['Model'] = run_row['Model']
+        details['Seed'] = run_row['Seed']
+        per_proxy.append(details)
+    if len(per_proxy) == 0:
+        return pd.DataFrame()
+    return pd.concat(per_proxy, ignore_index=True)
+
+
+# %%
+for setting, df, out_dir in analysis_results:
+    if df.empty or not set(SMI_T05_METRICS).issubset(df.columns):
+        continue
+
+    plot_methods_to_exclude = setting.get('PLOT_METHODS_TO_EXCLUDE', ['CVAE', 'B-TCVAE', 'MICHIGAN'])
+    plotting_df = df[~df['Model'].isin(plot_methods_to_exclude)].copy()
+    plotting_df['Model'] = plotting_df['Model'].cat.remove_unused_categories()
+    n_cols = setting.get('n_cols', None)
+
+    # Rows for the default cutoff 0.5: per-dataset bars, and the summary grid with an SMI-0.5 row
+    for metric in SMI_T05_METRICS:
+        label = metric.replace('-t', '-')
+        plot_df_dataset = plotting_df[plotting_df['Dataset'] != 'Average'].dropna(subset=[metric])
+        plot_bar_with_error(
+            plot_df_dataset, y_col=metric, ylabel=label, title=f'Disentanglement Metric: {label}\n\n',
+            out_path=f'{out_dir}/disentanglement_{metric.replace("-", "_")}_per_dataset.pdf', col_wrap=n_cols
+        )
+        plot_bar_with_error(
+            plot_df_dataset, y_col=metric, ylabel=label, title=f'Disentanglement Metric: {label}\n\n',
+            out_path=f'{out_dir}/disentanglement_{metric.replace("-", "_")}_per_dataset_no_x_labels.pdf',
+            col_wrap=n_cols, aspect=1/1.2, show_x_labels=False
+        )
+    for dataset in plotting_df['Dataset'].unique():
+        dataset_clean = dataset.replace('\n', ' ').strip().replace(' ', '_').lower()
+        # summary grid with an additional SMI-0.5 row (rows: SMI, SPN, SMI-0.5)
+        plot_disentanglement_grid(plotting_df, dataset_name=dataset, out_path=f"{out_dir}/disentanglement_grid_{dataset_clean}_smi_t0.5.pdf", metrics=DISENTANGLEMENT_METRICS + SMI_T05_METRICS)
+
+    # Per-proxy matching scores (standard LMS matching)
+    per_proxy = get_per_proxy_scores(df)
+    if not per_proxy.empty:
+        strip_df_cells_for_csv(per_proxy[['Dataset', 'Model', 'Seed', 'proxy', 'matched_dim', 'score']]).to_csv(f'{out_dir}/lms_per_proxy_scores.csv', index=False)
+
+# %% [markdown]
+# # Effect of latent size (Daniocell and CRISPR screen)
+
+# %%
+def plot_metric_vs_n_latent(n_latent_df, metric, out_path):
+    ordered_models = list(n_latent_df['Model'].cat.remove_unused_categories().cat.categories)
+    _df = n_latent_df.copy()
+    _df['Dataset'] = _df['Dataset'].cat.remove_unused_categories()
+    g = sns.relplot(
+        data=_df, x='n_latent', y=metric, hue='Model', col='Dataset', kind='line', marker='o',
+        hue_order=ordered_models, palette=get_method_palette(ordered_models), errorbar=None,
+        height=3.5, aspect=1, facet_kws={'sharey': False},
+    )
+    # individual seeds as low-alpha dots (lines show the mean)
+    palette = get_method_palette(ordered_models)
+    for ds, ax in g.axes_dict.items():
+        for m in ordered_models:
+            sub = _df[(_df['Dataset'] == ds) & (_df['Model'] == m)]
+            ax.scatter(sub['n_latent'], sub[metric], color=palette[m], s=18, alpha=0.45, lw=0, zorder=5)
+    g.set_titles("{col_name}")
+    g.set(xscale='log', xticks=sorted(_df['n_latent'].unique()), xticklabels=sorted(_df['n_latent'].unique()), xlabel='Latent size (K)')
+    for ax in g.axes.flat:
+        ax.minorticks_off()
+    plt.savefig(out_path, bbox_inches='tight')
+    if SHOW_FIGS:
+        plt.show()
+    else:
+        plt.close()
+
+
+results_by_name = {setting['name']: (df, out_dir) for setting, df, out_dir in analysis_results}
+for k256_setting in ['hvg_256']:
+    if not all(name in results_by_name and not results_by_name[name][0].empty for name in ['hvg_64', 'hvg_128', k256_setting]):
+        continue
+    n_latent_dfs = []
+    for name, n_latent in [('hvg_64', 64), ('hvg_128', 128), (k256_setting, 256)]:
+        _df = results_by_name[name][0]
+        _df = _df[_df['Dataset_Key'].isin(['zebrafish_hvg', 'norman_hvg'])].copy()
+        _df['Model'] = _df['Model'].astype(str)
+        _df['Dataset'] = _df['Dataset'].astype(str)
+        _df['n_latent'] = n_latent
+        n_latent_dfs.append(_df)
+    n_latent_df = pd.concat(n_latent_dfs, ignore_index=True)
+    n_latent_df = n_latent_df[~n_latent_df['Model'].isin(['CVAE'])]
+    n_latent_df['Model'] = pd.Categorical(n_latent_df['Model'], categories=get_ordered_methods(n_latent_df['Model']), ordered=True)
+    n_latent_df['Dataset'] = pd.Categorical(n_latent_df['Dataset'])
+    out_dir = results_by_name[k256_setting][1]
+    value_cols = ['LMS-SMI']
+    strip_df_cells_for_csv(n_latent_df[['Dataset', 'Model', 'Seed', 'n_latent'] + value_cols]).to_csv(f'{out_dir}/metrics_vs_n_latent.csv', index=False)
+    for metric in value_cols:
+        plot_metric_vs_n_latent(n_latent_df, metric, f'{out_dir}/{metric.replace("-", "_")}_vs_n_latent.pdf')
+
+# %% [markdown]
 # # Integration (SCIB) Analysis
 
 # %%
@@ -1830,7 +2026,8 @@ for setting, df, out_dir in analysis_results:
         plotting_df['Model'] = plotting_df['Model'].cat.remove_unused_categories()
 
     # 3. Summary Tables
-    value_cols = [c for c in DISENTANGLEMENT_METRICS + INTEGRATION_METRICS if c in df.columns]
+    # the metrics at the default cutoff 0.5 (e.g. LMS-SMI-t0.5, LMS-SMI-0.5 in the paper) are summarized next to the standard metrics
+    value_cols = [c for c in DISENTANGLEMENT_METRICS + SMI_T05_METRICS + INTEGRATION_METRICS if c in df.columns]
     if value_cols:
         summary_table = get_summary_table(df, value_cols)
         print(f"\n=== Summary Table for {setting['name']} (Mean ± 95% CI) ===")
@@ -2005,7 +2202,7 @@ for setting, df, out_dir in analysis_results:
 
 # %%
 # Build combined Excel file with ReadMe tab from RESULTS_TO_ADD_TO_XLSX results
-output_excel = "/lustre/groups/ml01/code/amirali.moinfar/projects/drvi_reproducibility_public/plots/evaluationv2/combined_metrics_with_readme.xlsx"
+output_excel = f"{OUTPUT_ROOT}/combined_metrics_with_readme.xlsx"
 
 try:
     import openpyxl
@@ -2015,6 +2212,12 @@ except ImportError:
 
 readme_rows = [
 ]
+
+
+def flatten_cells_for_excel(df):
+    # dataset names carry line breaks for the plots, which are replaced by spaces in the tables
+    return df.replace(r'\s*\n\s*', ' ', regex=True)
+
 
 # Collect tabs to write
 tabs_to_write = []
@@ -2027,7 +2230,7 @@ for setting_key, pretty_name in RESULTS_TO_ADD_TO_XLSX.items():
             break
             
     if not matched_out_dir:
-        matched_out_dir = f"/lustre/groups/ml01/code/amirali.moinfar/projects/drvi_reproducibility_public/plots/evaluationv2/{setting_key}"
+        matched_out_dir = f"{OUTPUT_ROOT}/{setting_key}"
         
     summary_path = os.path.join(matched_out_dir, "metrics_summary_table.csv")
     sig_path = os.path.join(matched_out_dir, "drvi_significance.csv")
@@ -2063,6 +2266,11 @@ for setting_key, pretty_name in RESULTS_TO_ADD_TO_XLSX.items():
             "Description": f"Pairwise statistical significance results (t-test) compared to DRVI for {pretty_name}."
         })
 
+readme_rows.append({
+    "Section / Tab Name": "Column names",
+    "Description": "Columns named <metric>-t<cutoff> (e.g. LMS-SMI-t0.5) hold the metric computed after setting SMI values below the cutoff to zero (LMS-SMI-0.5 in the paper).",
+})
+
 if len(tabs_to_write) > 0:
     if has_openpyxl:
         df_readme = pd.DataFrame(readme_rows)
@@ -2072,7 +2280,7 @@ if len(tabs_to_write) > 0:
         with pd.ExcelWriter(output_excel, engine="openpyxl") as writer:
             df_readme.to_excel(writer, sheet_name="ReadMe", index=False)
             for sheet_name, df_data in tabs_to_write:
-                df_data.to_excel(writer, sheet_name=sheet_name, index=False)
+                flatten_cells_for_excel(df_data).to_excel(writer, sheet_name=sheet_name, index=False)
         print(f"Success! Created '{output_excel}' with 'ReadMe' as the first tab.")
     else:
         print("WARNING: openpyxl is not installed. Combined Excel file could not be created.")

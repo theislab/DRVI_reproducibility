@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.17.2
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: python_apptainer
 #     language: python
@@ -142,7 +142,7 @@ embed = sc.read_h5ad(CURRENT_RUN_DIR / "latent.h5ad")
 model = drvi.model.DRVI.load(CURRENT_RUN_DIR / 'model.pt', adata, prefix='v_0_1_0_')
 adata.obsm['X_umap_drvi'] = embed[adata.obs.index].obsm['X_umap']
 
-drvi.utils.tl.set_latent_dimension_stats(model, embed)
+drvi.utils.tl.set_latent_dimension_stats(model, embed, vanished_threshold=1.0)
 drvi.utils.pl.plot_latent_dimension_stats(embed, ncols=2)
 
 filename = CURRENT_RUN_DIR / "traverse_adata.h5ad"
@@ -277,7 +277,7 @@ embed = sc.read_h5ad(CURRENT_RUN_DIR / "latent.h5ad")
 model = drvi.model.DRVI.load(CURRENT_RUN_DIR / 'model.pt', adata, prefix='v_0_1_0_')
 adata.obsm['X_umap_drvi'] = embed[adata.obs.index].obsm['X_umap']
 
-drvi.utils.tl.set_latent_dimension_stats(model, embed)
+drvi.utils.tl.set_latent_dimension_stats(model, embed, vanished_threshold=1.0)
 drvi.utils.pl.plot_latent_dimension_stats(embed, ncols=2)
 
 # # FOI | SOI matrix calculation
