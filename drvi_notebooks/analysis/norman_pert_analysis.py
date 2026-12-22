@@ -6,12 +6,14 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.15.2
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: drvi
 #     language: python
 #     name: drvi
 # ---
+
+# Benchmark models of the CRISPR screen at K = 256 (seed 1 of DRVI and every baseline; run_info `norman_hvg_k256`). Outputs go to plots/crispr_screen_norman_k256.
 
 # # Imports
 
@@ -47,10 +49,10 @@ from scipy.sparse.csgraph import min_weight_full_bipartite_matching
 
 import drvi
 from drvi.utils.metrics import DiscreteDisentanglementBenchmark
-from drvi_notebooks.utils.data.data_configs import get_data_info
+from drvi_notebooks.utils.data import get_data_info
 from drvi_notebooks.utils.run_info import get_run_info_for_dataset
 from drvi_notebooks.utils.method_info import pretify_method_name
-from drvi_notebooks.utils.plotting import plot_per_latent_scatter, scatter_plot_per_latent
+from drvi_notebooks.utils.plotting import plot_per_latent_scatter, scatter_plot_per_latent, symmetric_vlim
 # -
 sc.set_figure_params(vector_friendly=True, dpi_save=300)
 
@@ -77,7 +79,7 @@ logs_dir
 proj_dir = Path(cwd).parent.parent
 proj_dir
 
-output_dir = proj_dir / 'plots' / 'crispr_screen_norman'
+output_dir = proj_dir / 'plots' / 'crispr_screen_norman_k256'
 output_dir.mkdir(parents=True, exist_ok=True)
 output_dir
 
@@ -130,7 +132,7 @@ adata
 # ## Runs to load
 
 # +
-run_info = get_run_info_for_dataset('norman_hvg')
+run_info = get_run_info_for_dataset('norman_hvg_k256')
 RUNS_TO_LOAD = run_info.run_dirs
 scatter_point_size = run_info.scatter_point_size
 adata_to_transfer_obs = run_info.adata_to_transfer_obs
@@ -141,7 +143,7 @@ for k,v in RUNS_TO_LOAD.items():
 
 # +
 embeds = {}
-methods_to_consider = ["DRVI", "DRVI-IK", "scVI", "scETM", "MOFA", "LIGER", "PCA", "ICA", "MICHIGAN-opt", "TCVAE-opt", "scVI-PCA", "scVI-ICA"]
+methods_to_consider = ["DRVI", "DRVI-AP", "scVI", "scETM", "MOFA", "LIGER", "PCA", "ICA", "MICHIGAN", "B-TCVAE", "scVI-PCA", "scVI-ICA"]
 
 random_order = None
 for method_name, run_path in RUNS_TO_LOAD.items():
@@ -161,10 +163,13 @@ for method_name, run_path in RUNS_TO_LOAD.items():
 
 # +
 embed_drvi = embeds['DRVI']
-model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
+try:
+    model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
+except Exception:
+    model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata)
 adata.obsm['X_umap_drvi'] = embed_drvi[adata.obs.index].obsm['X_umap']
 
-drvi.utils.tl.set_latent_dimension_stats(model_drvi, embed_drvi)
+drvi.utils.tl.set_latent_dimension_stats(model_drvi, embed_drvi, vanished_threshold=1.0)
 drvi.utils.pl.plot_latent_dimension_stats(embed_drvi, ncols=2)
 # -
 
@@ -176,12 +181,9 @@ drvi.utils.pl.plot_latent_dimension_stats(embed_drvi, ncols=2)
 benchmark_results = {}
 for method_name, run_path in RUNS_TO_LOAD.items():
     version = DiscreteDisentanglementBenchmark.version
-    if str(RUNS_TO_LOAD[method_name]).endswith('.h5ad'):
-        bench_filename = Path(str(RUNS_TO_LOAD[method_name])[:-len('.h5ad')] + f'_DR_benchmark_on_{cell_type_key}_{version}.pkl')
-    else:
-        bench_filename = RUNS_TO_LOAD[method_name] / f'DR_benchmark_on_{cell_type_key}_{version}.pkl'
-    bench = DiscreteDisentanglementBenchmark.load(bench_filename, embed.X, discrete_target=embed.obs[cell_type_key], one_hot_target=None)
-    benchmark_results[method_name] = bench.get_results_details()
+    # SMI against the perturbation labels, stored by the benchmark run (rows: latent dimensions in latent.h5ad order)
+    bench_filename = RUNS_TO_LOAD[method_name] / f'disentanglement_metrics_{version}.pkl'
+    benchmark_results[method_name] = DiscreteDisentanglementBenchmark.load_results_details(bench_filename)
 
 
 
@@ -236,7 +238,7 @@ for (p1, p2) in [
     for method_name, embed in embeds.items():
         print(method_name)
 
-        sim_matrix = benchmark_results[method_name]['SMI-disc'].copy()
+        sim_matrix = benchmark_results[method_name]['SMI'].copy()
         row_ind, col_ind = min_weight_full_bipartite_matching(csr_matrix(-sim_matrix[[p1, p2]].values - 1e-10))
         indices_order = np.argsort(col_ind)
         row_ind, col_ind = row_ind[indices_order], col_ind[indices_order]
@@ -454,6 +456,7 @@ pert_color = unique_info_df['pert_color'].tolist()
 method_embed_subset.obs['perturbation_name'] = method_embed_subset.obs['perturbation_name'].cat.reorder_categories(pert_order, ordered=True)
 method_embed_subset.uns['perturbation_name_colors'] = pert_color
 
+vmin, vmax = symmetric_vlim(method_embed_subset.X)  # single linear color scale, symmetric around zero
 fig = sc.pl.heatmap(
     method_embed_subset,
     method_embed_subset.var['title'],
@@ -463,7 +466,7 @@ fig = sc.pl.heatmap(
     figsize=(10, 20),
     show_gene_labels=True,
     dendrogram=False,
-    vcenter=0,
+    vmin=vmin, vmax=vmax,
     cmap=drvi.utils.pl.cmap.saturated_red_blue_cmap, show=False,
     # swap_axes=True,
 )

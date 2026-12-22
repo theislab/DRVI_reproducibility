@@ -477,6 +477,7 @@ for index, row in df_shuffled.iterrows():
                     embeddings_path=str(run_path / "btcvae.npy"),
                     checkpoint_dir=str(run_path / "checkpoint_dir"),
                     epochs=row.n_epochs,
+                    latent_dim=int(row.n_latent),
                     # default: 100, 100, 10; which results in latent collapse. Our optimization:
                     lambda_total_correlation=10,
                     lambda_gradient_penalty=10,
@@ -503,6 +504,7 @@ for index, row in df_shuffled.iterrows():
                     beta_tcvae_checkpoint_dir=str(Path(btcvae_run.config['output_dir']) / "checkpoint_dir"),
                     checkpoint_dir=str(run_path / "checkpoint_dir"),
                     epochs=10,
+                    latent_dim=int(row.n_latent),
                     # default: 100, 100, 10; which results in latent collapse. Our optimization:
                     lambda_total_correlation=10,
                     lambda_gradient_penalty=10,

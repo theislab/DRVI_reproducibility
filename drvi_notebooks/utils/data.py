@@ -2,6 +2,7 @@ import os
 from typing import Dict, Optional
 
 import anndata as ad
+import numpy as np
 
 
 class DataInfo:
@@ -80,6 +81,14 @@ class NormanHVG(DataInfo):
         'ineteresting_perts': 'Interesting Perturbations'
     }
 
+    @staticmethod
+    def add_interesting_perts(embed):
+        embed.obs['ineteresting_perts'] = np.where(embed.obs['perturbation_name'].isin([
+            'AHR+FEV', 'CBFA2T3+FEV', 'COL2A1', 'COL2A1+KLF1', 'DUSP9', 'DUSP9+KLF1', 'DUSP9+SNAI1', 'ELMSAN1+LHX1', 'FEV',
+            'FEV+ISL2', 'IRF1', 'IRF1+SET', 'RHOXF2+SET', 'SGK1+TBX2', 'SLC4A1', 'SPI1', 'TBX2', 'TBX2+TBX3',
+            'CEBPE+SET', 'ETS2+MAPK1', 'IRF1+SET', 'KLF1+SET', 'RHOXF2+SET', 'SET',
+        ]), embed.obs['perturbation_name'], None)
+
 
 class HLCA(DataInfo):
     data_key = "hlca"
@@ -125,6 +134,13 @@ class PancreasScvelo(DataInfo):
         'G2M_score': 'Cell-cycle G2M-score',
         'latent_time': 'Latent time',
     }
+
+    @classmethod
+    def pancreas_scvelo_prep(cls, embed):
+        adata = cls._load(backed='r')
+        for col in adata.obs.columns:
+            if col not in embed.obs.columns:
+                embed.obs[col] = adata.obs[col]
 
 
 class PBMCCovidHVG(DataInfo):
@@ -568,6 +584,22 @@ data_registry.register(CTHBloodRen)
 data_registry.register(CTHBloodStephenson)
 data_registry.register(CTHBloodYoshida)
 
+# HVG sensitivity datasets (see data/hvg_sensitivity/hvg_sensitivity_data_preparation.py)
+HVG_SENSITIVITY_N_HVGS = [500, 1000, 2000, 4000, 8000]
+HVG_SENSITIVITY_BASES = {
+    ImmuneHVG: "~/data/prepared/immune_all_human/adata_hvg_n{n_hvg}.h5ad",
+    PancreasScvelo: "~/data/developmental/pancreas_scvelo_with_cr_info_hvg_n{n_hvg}.h5ad",
+    HLCA_Sample: "~/data/HLCA/hlca_core_hvg_n{n_hvg}.h5ad",
+}
+for _base_cls, _path_template in HVG_SENSITIVITY_BASES.items():
+    for _n_hvg in HVG_SENSITIVITY_N_HVGS:
+        data_registry.register(type(f"{_base_cls.__name__}N{_n_hvg}", (_base_cls,), dict(
+            data_key=f"{_base_cls.data_key}_n{_n_hvg}",
+            adata_path=_path_template.format(n_hvg=_n_hvg),
+            n_hvg=_n_hvg,
+            base_data_key=_base_cls.data_key,
+        )))
+
 
 def get_data_info(run_name: str, version_str: str):
     """Compatibility layer for old get_data_info function."""
@@ -583,7 +615,9 @@ def get_data_info(run_name: str, version_str: str):
         'wandb_address': wandb_address,
         'col_mapping': dataset.plot_cols,
         'plot_columns': list(dataset.plot_cols.keys()),
-        'pp_function': getattr(dataset, 'add_interesting_perts', None) or getattr(dataset, 'pancreas_csi_prep', None) or getattr(dataset, 'pbmc_covid_embed_pp', None) or getattr(dataset, 'retina_organoid_embed_pp', None), # This is a bit hacky for compatibility
+        'pp_function': getattr(dataset, 'add_interesting_perts', None) or getattr(dataset, 'pancreas_csi_prep', None) or getattr(dataset, 'pbmc_covid_embed_pp', None) or getattr(dataset, 'retina_organoid_embed_pp', None) or getattr(dataset, 'pancreas_scvelo_prep', None) or (lambda embed: None),
+        'var_gene_groups': None,
+        'exp_plot_pp': None,
         'data_path': data_path,
         'cell_type_key': dataset.cell_type_key,
         'condition_key': dataset.batch_key,

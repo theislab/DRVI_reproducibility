@@ -36,6 +36,11 @@ python baseline_runvis.py --seed $RANDOM --data_keys immune_hvg pancreas_scvelo 
 ### Blood subsets
 python baseline_runvis.py --seed $RANDOM --data_keys cth_blood_dominguez cth_blood_ren cth_blood_stephenson cth_blood_yoshida --model_seed 1 --n_latent 128 --n_epochs 400 &
 
+## Latent size 256 (Daniocell and CRISPR screen)
+python baseline_runvis.py --seed $RANDOM --data_keys norman_hvg zebrafish_hvg --n_latent 256 --n_epochs 400 &
+python baseline_runvis.py --seed $RANDOM --data_keys norman_hvg zebrafish_hvg --n_latent 256 --n_epochs 100 --model btcvae &
+python baseline_runvis.py --seed $RANDOM --data_keys norman_hvg zebrafish_hvg --n_latent 256 --n_epochs 100 --model michigan &
+
 
 ##################################### V 1.0 #####################################
 

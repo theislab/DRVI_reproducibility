@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.17.2
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: drvi
 #     language: python
@@ -191,7 +191,7 @@ for ds_name, obs_groups in adata.obs.groupby("Dataset"):
         print("embed already created.")
     else:    
         embed = ad.AnnData(model.get_latent_representation(), obs=adata_subset.obs)
-        drvi.utils.tl.set_latent_dimension_stats(model, embed)
+        drvi.utils.tl.set_latent_dimension_stats(model, embed, vanished_threshold=1.0)
         embed.var.sort_values("reconstruction_effect", ascending=False)[:5]
     
         sc.pp.subsample(embed, fraction=1.0)  # Shuffling for better visualization of overlapping colors

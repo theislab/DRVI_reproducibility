@@ -7,8 +7,8 @@ python drvi_runvis.py --seed $RANDOM --data_keys immune_hvg --encoder_dims 128,1
 python drvi_runvis.py --seed $RANDOM --data_keys immune_hvg --encoder_dims 128,128 --n_latent 32 --model scvi-pca scvi-ica &
 
 ### Developmental pancreas
-python drvi_runvis.py --seed $RANDOM --data_keys pancreas_scvelo -e 1000 --encoder_dims 128 --n_latent 32 &
-python drvi_runvis.py --seed $RANDOM --data_keys pancreas_scvelo -e 1000 --encoder_dims 128 --n_latent 32 --model scvi-pca scvi-ica &
+python drvi_runvis.py --seed $RANDOM --data_keys pancreas_scvelo -e 1000 --encoder_dims 128,128 --n_latent 32 &
+python drvi_runvis.py --seed $RANDOM --data_keys pancreas_scvelo -e 1000 --encoder_dims 128,128 --n_latent 32 --model scvi-pca scvi-ica --skip_dim_reduction &
 
 ### CRISPR screen
 python drvi_runvis.py --seed $RANDOM --data_keys norman_hvg --encoder_dims 512,512,512 --n_latent 64 &
@@ -52,6 +52,37 @@ python drvi_runvis.py --seed $RANDOM --data_keys atac_nips21 --model poissonvi p
 
 ### Blood subsets
 python drvi_runvis.py --seed $RANDOM --data_keys cth_blood_dominguez cth_blood_ren cth_blood_stephenson cth_blood_yoshida --encoder_dims 256,256 --n_latent 128 --n_split_latent MAX --model drvi --split_aggregation logsumexp --model_seed 1 &
+
+## Latent size 256 (Daniocell and CRISPR screen)
+python drvi_runvis.py --seed $RANDOM --data_keys zebrafish_hvg --encoder_dims 256,256 --n_latent 256 &
+python drvi_runvis.py --seed $RANDOM --data_keys zebrafish_hvg --encoder_dims 256,256 --n_latent 256 --model scvi-pca scvi-ica --skip_dim_reduction &
+# CRISPR screen with both the main-benchmark architecture and the unified architecture
+python drvi_runvis.py --seed $RANDOM --data_keys norman_hvg --encoder_dims 512,512,512 256,256 --n_latent 256 &
+python drvi_runvis.py --seed $RANDOM --data_keys norman_hvg --encoder_dims 512,512,512 256,256 --n_latent 256 --model scvi-pca scvi-ica --skip_dim_reduction &
+
+## Non-negative latent space (ReLU / softplus on the latent sample); needs the drvi patch drvi_latent_activation.diff
+python drvi_runvis.py --seed $RANDOM --wb_prefix poslatent --model drvi --n_split_latent MAX --split_aggregation logsumexp --latent_activation relu softplus --data_keys immune_hvg --encoder_dims 128,128 --n_latent 32 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix poslatent --model drvi --n_split_latent MAX --split_aggregation logsumexp --latent_activation relu softplus --data_keys pancreas_scvelo -e 1000 --encoder_dims 128,128 --n_latent 32 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix poslatent --model drvi --n_split_latent MAX --split_aggregation logsumexp --latent_activation relu softplus --data_keys hlca_sample --encoder_dims 256,256 --n_latent 64 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix poslatent --model drvi --n_split_latent MAX --split_aggregation logsumexp --latent_activation relu softplus --data_keys pbmc_covid_hvg --encoder_dims 256,256 --n_latent 64 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix poslatent --model drvi --n_split_latent MAX --split_aggregation logsumexp --latent_activation relu softplus --data_keys zebrafish_hvg --encoder_dims 256,256 --n_latent 256 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix poslatent --model drvi --n_split_latent MAX --split_aggregation logsumexp --latent_activation relu softplus --data_keys norman_hvg --encoder_dims 512,512,512 --n_latent 256 &
+
+## Sensitivity to the number of HVGs (data: data/hvg_sensitivity/hvg_sensitivity_data_preparation.py)
+python drvi_runvis.py --seed $RANDOM --wb_prefix hvg_sens --data_keys immune_hvg_n500 immune_hvg_n1000 immune_hvg_n2000 immune_hvg_n4000 immune_hvg_n8000 --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 128,128 --n_latent 32 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix hvg_sens --data_keys pancreas_scvelo_n500 pancreas_scvelo_n1000 pancreas_scvelo_n2000 pancreas_scvelo_n4000 pancreas_scvelo_n8000 --model drvi --n_split_latent MAX --split_aggregation logsumexp -e 1000 --encoder_dims 128,128 --n_latent 32 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix hvg_sens --data_keys hlca_sample_n500 hlca_sample_n1000 hlca_sample_n2000 hlca_sample_n4000 hlca_sample_n8000 --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 64 &
+
+## Latent-size (K) ablation, three seeds per K (Supplementary Fig. 4; runs are pooled with matching benchmark runs in evaluation/k_ablation_metrics.py)
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys immune_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 128,128 --n_latent 2 4 6 8 10 12 14 16 32 64 128 256 512 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys pancreas_scvelo --model drvi --n_split_latent MAX --split_aggregation logsumexp -e 1000 --encoder_dims 128,128 --n_latent 32 64 128 256 512 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys hlca_sample --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys pbmc_covid_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys zebrafish_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 1024 2048 &
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys norman_hvg --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 512,512,512 --n_latent 32 64 128 256 512 &
+# Supplementary Fig. 5a-c: all genes of the immune dataset with the architecture of Daniocell
+python drvi_runvis.py --seed $RANDOM --wb_prefix ablation_seeds --data_keys immune_all --model drvi --n_split_latent MAX --split_aggregation logsumexp --encoder_dims 256,256 --n_latent 32 64 128 256 512 1024 2048 &
+# run list and metrics on the non-vanished factors (one call per dataset): python ../evaluation/k_ablation_metrics.py --dataset <dataset>
 
 
 

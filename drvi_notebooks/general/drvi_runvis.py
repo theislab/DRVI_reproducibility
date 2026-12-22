@@ -124,6 +124,8 @@ parser.add_argument('--dispersion', nargs='+', type=str, default=['gene'])
 parser.add_argument('-p', '--prior', nargs='+', type=str, default=['normal'])
 parser.add_argument('--var_activation', nargs='+', type=str, default=['exp'])
 parser.add_argument('--mean_activation', nargs='+', type=str, default=['identity'])
+# Activation on the latent sample before the decoder (identity: standard DRVI; relu / softplus need the patch general/drvi_latent_activation.diff)
+parser.add_argument('--latent_activation', nargs='+', type=str, default=['identity'])
 
 # optimization
 parser.add_argument('-e', '--max_epochs', nargs='+', type=int, default=[400])
@@ -191,6 +193,7 @@ for col, col_val in [
     ('prior', 'normal'),
     ('var_activation', 'exp'),
     ('mean_activation', 'identity'),
+    ('latent_activation', 'identity'),
     ('encoder_activation_fn', 'relu'),
     ('decoder_activation_fn', 'relu'),
 ]:
@@ -382,6 +385,8 @@ for index, row in df_shuffled.iterrows():
                 extra_encoder_kwargs=encoder_kwargs,
                 extra_decoder_kwargs=decoder_kwargs,
             )
+            if row.latent_activation != 'identity':
+                model_params['latent_activation'] = row.latent_activation
 
             # Training Parameters
             train_params = dict(
@@ -427,11 +432,18 @@ for index, row in df_shuffled.iterrows():
 
             # Latent anndata creation
             mean_mat, var_mat = vae.get_latent_representation(return_dist=True)
+            raw_mean_mat = None
+            if getattr(vae.module, 'latent_activation', 'identity') != 'identity':
+                # the embedding is the latent space the decoder sees, act(qz_m); the raw Gaussian posterior mean is kept in a layer
+                raw_mean_mat = mean_mat
+                mean_mat = vae.module.apply_latent_activation(torch.as_tensor(mean_mat)).numpy()
             latent_adata = ad.AnnData(mean_mat, obs=adata.obs)
             latent_adata.layers['qz_var'] = var_mat
+            if raw_mean_mat is not None:
+                latent_adata.layers['qz_mean_raw'] = raw_mean_mat
             for obsm_key in obsm_keys_to_copy:
                 latent_adata.obsm[obsm_key] = adata.obsm[obsm_key].copy()
-            vae.set_latent_dimension_stats(latent_adata, vanished_threshold=0.5)
+            vae.set_latent_dimension_stats(latent_adata, vanished_threshold=1.0)
             print("Calculating gene scores per factor ...")
             if row.n_split_latent == row.n_latent:
                 vae.calculate_interpretability_scores(latent_adata, "OOD")

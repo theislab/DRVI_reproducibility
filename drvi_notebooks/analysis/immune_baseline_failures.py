@@ -186,7 +186,7 @@ embed_new_filename = run_paths['DRVI'] / 'latent_v2_5.h5ad'
 
 if not embed_new_filename.exists():
     # embed_drvi.var['title_prev'] = embed_drvi.var['title']
-    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=0.5)
+    model_drvi.set_latent_dimension_stats(embed_drvi, vanished_threshold=1.0)
     
     # print(np.all(embed_drvi.var['title'] == embed_drvi.var['title_prev']))  # Good. no change of DR orders
     

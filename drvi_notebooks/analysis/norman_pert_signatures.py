@@ -6,12 +6,14 @@
 #       extension: .py
 #       format_name: light
 #       format_version: '1.5'
-#       jupytext_version: 1.15.2
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: drvi
 #     language: python
 #     name: drvi
 # ---
+
+# Benchmark models of the CRISPR screen at K = 256 (seed 1 of DRVI and every baseline; run_info `norman_hvg_k256`). Outputs go to plots/crispr_screen_norman_k256.
 
 # # Imports
 
@@ -45,13 +47,14 @@ import numpy as np
 from pathlib import Path
 from sklearn.feature_selection import mutual_info_classif
 from scipy import stats
+import seaborn as sns
 
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import min_weight_full_bipartite_matching
 
 import drvi
 from drvi.utils.metrics import DiscreteDisentanglementBenchmark
-from drvi_notebooks.utils.data.data_configs import get_data_info
+from drvi_notebooks.utils.data import get_data_info
 from drvi_notebooks.utils.run_info import get_run_info_for_dataset
 from drvi_notebooks.utils.method_info import pretify_method_name
 from drvi_notebooks.utils.plotting import plot_per_latent_scatter, scatter_plot_per_latent
@@ -81,7 +84,7 @@ logs_dir
 proj_dir = Path(cwd).parent.parent
 proj_dir
 
-output_dir = proj_dir / 'plots' / 'crispr_screen_norman'
+output_dir = proj_dir / 'plots' / 'crispr_screen_norman_k256'
 output_dir.mkdir(parents=True, exist_ok=True)
 output_dir
 
@@ -134,7 +137,7 @@ adata
 # ## Runs to load
 
 # +
-run_info = get_run_info_for_dataset('norman_hvg')
+run_info = get_run_info_for_dataset('norman_hvg_k256')
 RUNS_TO_LOAD = run_info.run_dirs
 scatter_point_size = run_info.scatter_point_size
 adata_to_transfer_obs = run_info.adata_to_transfer_obs
@@ -145,7 +148,7 @@ for k,v in RUNS_TO_LOAD.items():
 
 # +
 embeds = {}
-methods_to_consider = ["DRVI", "DRVI-IK", "scVI", "scETM", "MOFA", "LIGER", "PCA", "ICA", "MICHIGAN-opt", "TCVAE-opt", "scVI-PCA", "scVI-ICA"]
+methods_to_consider = ["DRVI", "DRVI-AP", "scVI", "scETM", "MOFA", "LIGER", "PCA", "ICA", "MICHIGAN", "B-TCVAE", "scVI-PCA", "scVI-ICA"]
 
 random_order = None
 for method_name, run_path in RUNS_TO_LOAD.items():
@@ -165,31 +168,35 @@ for method_name, run_path in RUNS_TO_LOAD.items():
 
 # +
 embed_drvi = embeds['DRVI']
-model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
+try:
+    model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata, prefix='v_0_1_0_')
+except Exception:
+    model_drvi = drvi.model.DRVI.load(RUNS_TO_LOAD['DRVI'] / 'model.pt', adata)
 adata.obsm['X_umap_drvi'] = embed_drvi[adata.obs.index].obsm['X_umap']
 
-drvi.utils.tl.set_latent_dimension_stats(model_drvi, embed_drvi)
+drvi.utils.tl.set_latent_dimension_stats(model_drvi, embed_drvi, vanished_threshold=1.0)
 drvi.utils.pl.plot_latent_dimension_stats(embed_drvi, ncols=2)
 # -
 
 
-if not (RUNS_TO_LOAD['DRVI'] / "traverse_adata.h5ad").exists():
-    traverse_adata = drvi.utils.tl.traverse_latent(model_drvi, embed_drvi, n_samples=20, max_noise_std=0.0)
-    drvi.utils.tl.calculate_differential_vars(traverse_adata)
-    traverse_adata.write(RUNS_TO_LOAD['DRVI'] / "traverse_adata.h5ad")
-traverse_adata = sc.read(RUNS_TO_LOAD['DRVI'] / "traverse_adata.h5ad")
-traverse_adata
+# Interpretability scores: out-of-distribution traversal of every factor (model.calculate_interpretability_scores);
+# score of a gene = max-LFC x min-LFC, averaged over batch / covariate combinations
+model_drvi.calculate_interpretability_scores(embed_drvi, "OOD")
 
-dimensions_interpretability = {k:v for k,v in drvi.utils.tools.iterate_on_top_differential_vars(
-    traverse_adata, key="combined_score", score_threshold=0.1
-)}
-with open(RUNS_TO_LOAD['DRVI'] / "dimensions_interpretability.pkl", "wb") as f:
+int_df = model_drvi.get_interpretability_scores(embed_drvi, adata)       # genes x "DR k+/-"
+dimensions_interpretability = {
+    dim_direction: scores.sort_values(ascending=False).where(lambda x: x > 0.1).dropna()
+    for dim_direction, scores in int_df.items()
+}
+dimensions_interpretability = {k: v for k, v in dimensions_interpretability.items() if len(v) > 0}
+# New file name: the previous dimensions_interpretability.pkl of the run (traversal-based scores) is kept untouched
+with open(RUNS_TO_LOAD['DRVI'] / "dimensions_interpretability_ood.pkl", "wb") as f:
     pickle.dump(dimensions_interpretability, f)
 
 interpretable_dims = [dim_direction for dim_direction, _ in dimensions_interpretability.items()]
 
-drvi.utils.pl.show_top_differential_vars(traverse_adata, key="combined_score", score_threshold=0.0, show=False)
-plt.savefig(output_dir / f'programs_interpretability.pdf', dpi=300, bbox_inches='tight')
+fig = model_drvi.plot_interpretability_scores(embed_drvi, adata, score_threshold=0.0, show=False)
+fig.savefig(output_dir / f'programs_interpretability.pdf', dpi=300, bbox_inches='tight')
 
 
 
@@ -197,6 +204,8 @@ plt.savefig(output_dir / f'programs_interpretability.pdf', dpi=300, bbox_inches=
 
 # +
 output_address = RUNS_TO_LOAD['DRVI'] / 'signatures'
+output_address.mkdir(parents=True, exist_ok=True)
+embed = embed_drvi   # pseudobulk the DRVI embedding
 
 if not (output_address / "embed_pb.h5ad").exists():
     pb_columns = ['perturbation_name']
@@ -206,7 +215,7 @@ if not (output_address / "embed_pb.h5ad").exists():
     pb_obs = []
     
     for i, (group_indicator, group_df) in enumerate(embed.obs.groupby(pb_columns)):
-        pb_obs.append([group_indicator, len(group_df)])
+        pb_obs.append([group_indicator[0] if isinstance(group_indicator, tuple) else group_indicator, len(group_df)])
         pb_embed_adata[i] = embed[group_df.index].X.mean(axis=0)
         pb_embed_adata_sum[i] = embed[group_df.index].X.sum(axis=0)
     
@@ -378,9 +387,9 @@ de_anndata
 
 interpretability_score_threshold = 0.5
 
-remove_cols = [
-    'DR 6',  # MALAT1 gene indicating quality
-]
+# factors whose top gene is MALAT1 (a cell-quality signal) are not interpreted as perturbation programs
+remove_cols = sorted({k[:-1] for k, v in dimensions_interpretability.items() if v.index[0] == 'MALAT1'})
+remove_cols
 keep_cols = [dim_title + direction 
              for dim_title in de_anndata.var.index 
              for direction in ['+', '-'] if (
@@ -460,12 +469,13 @@ pert_order = [c for c in embed.uns['dendrogram_perturbation_name']['categories_o
 
 
 # +
-# program_to_cytokines = (
-#     significant_effects_df
-#     .groupby(['title', 'direction'])['treatment']
-#     .apply(lambda x: set(x))
-#     .reset_index()
-# )
+program_to_cytokines = (
+    significant_effects_df
+    .groupby(['title', 'direction'])['treatment']
+    .apply(lambda x: set(x))
+    .reset_index()
+)
+program_to_cytokines['full_title'] = program_to_cytokines['title'] + program_to_cytokines['direction'].map({1.0: '+', -1.0: '-'})
 
 # # Memberships = list of cytokines for each (cell_type, title)
 # memberships = program_to_cytokines['treatment'].tolist()
@@ -491,7 +501,6 @@ pert_order = [c for c in embed.uns['dendrogram_perturbation_name']['categories_o
 # plt.tight_layout()
 # # plt.savefig(output_dir / f'program_signatures_for_all_perts.pdf', dpi=300, bbox_inches='tight')
 # plt.show()
-# -
 
 
 # +
@@ -515,7 +524,7 @@ assert np.all(np.asarray(df.index.names) == np.asarray(upset.intersections.index
 for df_index, bar, patch in zip(upset.intersections.index, fig['intersections'].containers[0], fig['intersections'].patches):
     height = patch.get_height() / 2
     x = patch.get_x() + patch.get_width() / 1.6
-    label = " ,  ".join(df.loc[df_index]['full_title'].values)
+    label = " ,  ".join(np.atleast_1d(df.loc[df_index, 'full_title']))   # one or several factors per intersection
     fig['intersections'].text(
         x, height,
         label,
@@ -692,8 +701,6 @@ for treatment, sig_t_test_results in (
     for p in treatment.split('+'):
         # if top_de_dim[p] not in plot_dims:
         plot_dims.append(top_de_dim[p])
-        if p == 'CEBPA':
-            plot_dims.append('DR 9')
     print(plot_dims)
     embed_plot = embed[embed.obs[pert_key].isin(relevant_perts)].copy()
     embed_plot.var = embed_plot.var.set_index('title')
@@ -708,8 +715,8 @@ for treatment, sig_t_test_results in (
 # adata_subset = adata[adata.obs.query('perturbation_name in @relevant_perts').index]
 # sc.pl.dotplot(adata_subset, {'DR 5+':['SLC25A37', 'CNN1', 'HBZ', 'ALAS2', 'PGBD5', 'APOC1'], 'DR 24+':['HBA2', 'HBA1', 'HBE1', 'HBZ', 'HBG1', 'HBG2']},
 #               categories_order=relevant_perts, groupby=pert_key, standard_scale='var')
+# -
 
-# +
 # relevant_perts = ['AHR+FEV', 'AHR', 'FEV', 'control']
 # adata_subset = adata[adata.obs.query('perturbation_name in @relevant_perts').index]
 # sc.pl.dotplot(adata_subset, {'DR 35+':['CCL2', 'AKAP12', 'GNG8', 'GRAP2', 'CRLF2', 'SP6']},
@@ -748,23 +755,95 @@ for treatment, sig_t_test_results in (
 # -
 
 
+# # Supplementary Fig. 11 panels
+#
+# The factors are chosen by their genes and effects instead of by number: the factor direction with the highest mean gene score of the
+# hemoglobin genes, the direction with the highest score of SLC25A37, and the response factor of each single perturbation (largest
+# normalized difference to control, as `top_de_dim`). Each panel shows the factor in the combination, its two single perturbations and control.
+
+# +
+hemoglobin_panel_genes = ['HBA1', 'HBA2', 'HBG1', 'HBG2', 'HBZ', 'HBE1']
+hb_dir = int_df.loc[[g for g in hemoglobin_panel_genes if g in int_df.index]].mean().idxmax()
+slc_dir = int_df.loc['SLC25A37'].idxmax()
+effect_sign = all_effects_df.set_index(['treatment', 'title'])['diff_normalized']
+response_dir = {p: top_de_dim[p] + ('+' if effect_sign.loc[(p, top_de_dim[p])] > 0 else '-') for p in ['ETS2', 'DUSP9', 'MAPK1', 'CBL', 'CNN1']}
+print('hemoglobin:', hb_dir, '| SLC25A37:', slc_dir, '| responses:', response_dir)
+
+panels = [
+    ('a', 'CBL+CNN1', [hb_dir], 'CBL+CNN1 induces hemoglobin expression'),
+    ('b', 'CBL+CNN1', [slc_dir], 'CBL+CNN1 induces the SLC25A37 iron importer'),
+    ('c', 'DUSP9+ETS2', [response_dir['ETS2'], response_dir['DUSP9']], 'DUSP9 blocks ETS2'),
+    ('d', 'DUSP9+MAPK1', [response_dir['DUSP9'], response_dir['MAPK1']], 'DUSP9 and MAPK1 inhibit each other'),
+]
+
+# effect of the combination against each single perturbation (Welch t-test, Bonferroni over factors) for every panel factor
+panel_stats = []
+for letter, combo, dirs, _ in panels:
+    for d in dirs:
+        dim_title = d[:-1]
+        r = t_test_results.query('treatment == @combo and title == @dim_title').iloc[0]
+        means = {g: float(embed_drvi[embed_drvi.obs[pert_key] == g][:, embed_drvi.var['title'] == d[:-1]].X.mean())
+                 for g in [combo, *combo.split('+'), 'control']}
+        panel_stats.append(dict(panel=letter, combination=combo, factor=d, top_genes=', '.join(dimensions_interpretability[d].index[:6]) if d in dimensions_interpretability else '',
+                                **{f'mean {g}': round(v, 2) for g, v in means.items()},
+                                **{f'p_adj vs {combo.split("+")[0]}': r['pvals_adj_x'], f'p_adj vs {combo.split("+")[1]}': r['pvals_adj_y']}))
+panel_stats_df = pd.DataFrame(panel_stats)
+panel_stats_df.to_csv(output_dir / 'supp_fig11_panel_stats.csv', index=False)
+panel_stats_df
+# -
+
+# Supplementary Fig. 11 in the layout and sizes of the submitted figure (431 x 298 pt; Helvetica 6.2 / 7 pt, panel letters 10 pt bold)
+from matplotlib import font_manager
+for font_file in Path('~/containers/fonts').expanduser().glob('NimbusSans-*.otf'):   # Nimbus Sans = URW Helvetica clone
+    font_manager.fontManager.addfont(str(font_file))
+fig_rc = {'font.size': 7, 'axes.labelsize': 7, 'axes.titlesize': 7, 'xtick.labelsize': 6.2, 'ytick.labelsize': 6.2,
+          'axes.linewidth': 0.6, 'xtick.major.width': 0.6, 'ytick.major.width': 0.6, 'pdf.fonttype': 42,
+          'font.family': 'sans-serif', 'font.sans-serif': ['Nimbus Sans', 'Helvetica', 'Arial', 'DejaVu Sans']}
+panel_titles = {'a': 'CBL+CNN1 induces hemoglobin expression', 'b': 'CBL+CNN1 induces SLC25A37 iron importer,\nfacilitating the synthesis of heme',
+                'c': 'DUSP9 blocks ETS2', 'd': "DUSP9 and MAPK1 inhibit each other's effect"}
+panel_dims = {'a': [hb_dir], 'b': [slc_dir], 'c': [response_dir['ETS2'], response_dir['DUSP9']], 'd': [response_dir['MAPK1'], response_dir['DUSP9']]}
+panel_combo = {'a': 'CBL+CNN1', 'b': 'CBL+CNN1', 'c': 'DUSP9+ETS2', 'd': 'DUSP9+MAPK1'}
+boxes = {   # [left, bottom, width, height] in figure fractions, read off the submitted figure
+    'a': [[0.055, 0.68, 0.185, 0.27], [0.33, 0.68, 0.115, 0.205]],
+    'b': [[0.555, 0.68, 0.165, 0.255], [0.84, 0.68, 0.115, 0.21]],
+    'c': [[0.055, 0.16, 0.185, 0.29], [0.315, 0.16, 0.165, 0.29]],
+    'd': [[0.555, 0.16, 0.185, 0.29], [0.815, 0.16, 0.165, 0.29]],
+}
+tab10 = sns.color_palette('tab10')
+group_colors = [tab10[1], tab10[0], tab10[2], tab10[3]]   # combination, single 1, single 2, control
 
 
+def violin_panel(ax, combo, dim):
+    groups = [combo, *combo.split('+'), 'control']
+    sub = embed_drvi[embed_drvi.obs[pert_key].isin(groups)]
+    df = pd.DataFrame({'value': np.asarray(sub[:, sub.var['title'] == dim[:-1]].X).ravel(), 'group': sub.obs[pert_key].astype(str).values})
+    sns.violinplot(data=df, x='group', y='value', order=groups, hue='group', hue_order=groups, palette=group_colors, legend=False,
+                   inner='box', inner_kws=dict(box_width=3.5, whis_width=1.2, color='black'), linewidth=0.6, cut=0, density_norm='width', ax=ax)
+    ax.set_xlabel(''); ax.set_ylabel(dim[:-1]); ax.tick_params(axis='x', rotation=90, length=0)
+    ax.grid(axis='y', color='#d9d9d9', linewidth=0.5); ax.grid(axis='x', visible=False); ax.set_axisbelow(True)
+    ax.spines[['top', 'right']].set_visible(False)
 
 
+def score_panel(ax, dim):
+    top = dimensions_interpretability[dim].iloc[:10]
+    ax.barh(top.index[::-1], top.values[::-1], color='skyblue', height=0.8)
+    ax.set_title(dim.replace('-', '\u2212'), fontsize=8); ax.set_xlabel('Gene Score'); ax.tick_params(axis='y', length=0); ax.grid(False)
+    ax.spines[['top', 'right']].set_visible(False)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+with plt.rc_context(fig_rc):
+    fig = plt.figure(figsize=(431 / 72, 298 / 72))
+    for letter in 'abcd':
+        bx, dims = boxes[letter], panel_dims[letter]
+        violin_panel(fig.add_axes(bx[0]), panel_combo[letter], dims[0])
+        if len(dims) == 1:
+            score_panel(fig.add_axes(bx[1]), dims[0])
+        else:
+            violin_panel(fig.add_axes(bx[1]), panel_combo[letter], dims[1])
+        top = bx[0][1] + bx[0][3]
+        fig.text(bx[0][0] - 0.045, top + 0.012, letter, fontsize=10, fontweight='bold', va='bottom')
+        fig.text(bx[0][0] + 0.02 if len(dims) == 1 else (bx[0][0] + bx[1][0] + bx[1][2]) / 2, top + 0.012, panel_titles[letter],
+                 fontsize=7, va='bottom', ha='left' if len(dims) == 1 else 'center')
+    fig.savefig(output_dir / 'supp_norman_double_perturbation_non_additive_k256.pdf', bbox_inches='tight')
+    fig.savefig(output_dir / 'supp_norman_double_perturbation_non_additive_k256.png', bbox_inches='tight', dpi=220)
+    plt.show()
